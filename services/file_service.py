@@ -2,6 +2,8 @@ import os
 from typing import List, Dict, Set, Tuple, Optional
 from dataclasses import dataclass
 
+from services.patch_models import FilePatch, FileAction
+
 
 @dataclass
 class FileItem:
@@ -112,3 +114,27 @@ class FileService:
                     parent_item.token_count += item.token_count
 
         return file_items
+
+    def apply_patches(self, root_path: str, patches: List[FilePatch]):
+        """
+        Applies a list of FilePatch objects to the file system.
+        This method performs the actual file write/delete operations.
+        Raises IOError or OSError on failure.
+        """
+        for patch in patches:
+            full_path = os.path.join(root_path, patch.path)
+
+            if patch.action in (FileAction.CREATE, FileAction.MODIFY):
+                if patch.new_content is None:
+                    # Safeguard against invalid patches
+                    continue
+                # Ensure parent directory exists
+                parent_dir = os.path.dirname(full_path)
+                os.makedirs(parent_dir, exist_ok=True)
+
+                with open(full_path, "w", encoding="utf-8") as f:
+                    f.write(patch.new_content)
+
+            elif patch.action == FileAction.DELETE:
+                if os.path.exists(full_path) and not os.path.isdir(full_path):
+                    os.remove(full_path)

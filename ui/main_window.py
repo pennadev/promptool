@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         )
 
         # Action button connections
+        self.apply_patch_button.clicked.connect(self.controller.on_apply_patch_clicked)
         self.copy_system_prompt_button.clicked.connect(
             self.controller.copy_system_prompt
         )
@@ -212,12 +213,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.include_tree_var)
 
         action_buttons_layout = QHBoxLayout()
+        self.apply_patch_button = QPushButton("Apply Patch...")
         self.copy_system_prompt_button = QPushButton("Copy System Prompt Only")
         self.copy_tree_button = QPushButton("Copy File Tree Only")
         self.generate_button = QPushButton("Generate & Copy Full Prompt")
         self.generate_button.setStyleSheet(
             "font-weight: bold; background-color: #357ca5; color: white;"
         )
+        action_buttons_layout.addWidget(self.apply_patch_button)
         action_buttons_layout.addWidget(self.copy_system_prompt_button)
         action_buttons_layout.addWidget(self.copy_tree_button)
         action_buttons_layout.addStretch()

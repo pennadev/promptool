@@ -14,7 +14,9 @@ from constants import (
 from services.state_manager import StateManager
 from services.file_service import FileService, FileItem
 from services import prompt_service
+from services.patch_models import FilePatch, FileAction
 from ui.main_window import MainWindow
+from ui.apply_patch_dialog import ApplyPatchDialog
 
 
 class AppController:
@@ -340,6 +342,12 @@ class AppController:
                 self._populate_system_prompts_dropdown()
                 self.view.show_info("Success", "System prompt deleted.")
 
+    def on_apply_patch_clicked(self):
+        """Shows the Apply Patch dialog and orchestrates the patching process."""
+        patches = ApplyPatchDialog.run(self.root_path, self.view)
+        if patches:
+            self._execute_patch(patches)
+
     # --- Core Logic ---
 
     def open_directory(self, path: str, from_startup: bool = False):
@@ -366,6 +374,20 @@ class AppController:
         self._apply_checked_paths_to_model(checked_paths_to_load)
         self.update_total_token_count()
         self.on_filter_changed(self.view.get_filter_text())
+
+    def _execute_patch(self, patches: List[FilePatch]):
+        """Orchestrates applying a patch by calling the file service and handling UI feedback."""
+        try:
+            self.file_service.apply_patches(self.root_path, patches)
+            self.view.show_info(
+                "Success", f"Successfully applied changes to {len(patches)} file(s)."
+            )
+            self.refresh_tree()
+
+        except (IOError, OSError) as e:
+            self.view.show_error(
+                "File Error", f"An error occurred while applying the patch:\n{e}"
+            )
 
     def _get_display_path(self, path: str) -> str:
         """Formats a path for display in the UI."""

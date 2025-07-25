@@ -75,3 +75,6 @@ PROMPT_PROJECT_STRUCTURE_TAG = "project_structure"
 PROMPT_USER_QUERY_TAG = "user_query"
 PROMPT_FILE_CONTEXT_TAG = "file_context"
 PROMPT_DOCUMENT_TAG = "document"
+
+# --- Patching Constants ---
+PATCH_ACTION_DELETE = "[ACTION: DELETE]"
