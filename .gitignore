@@ -1,0 +1,77 @@
+# ===================================================================================
+# A comprehensive .gitignore file for Python projects.
+#
+# Created from a combination of standard templates to cover most use cases.
+# ===================================================================================
+
+# Byte-compiled / optimized / C-optimized files
+# -----------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+# -----------------------------------------------------------------------------------
+*.so
+
+# Distribution / packaging
+# -----------------------------------------------------------------------------------
+build/
+dist/
+downloads/
+eggs/
+*.egg-info/
+sdist/
+wheels/
+*.egg
+pip-wheel-metadata/
+share/python-wheels/
+
+# Virtual Environments
+# -----------------------------------------------------------------------------------
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE / Editor configuration files
+# -----------------------------------------------------------------------------------
+.idea/
+.vscode/
+*.project
+*.pydevproject
+*.sublime-workspace
+
+# PyInstaller
+# -----------------------------------------------------------------------------------
+# Uncomment this if you're using PyInstaller
+# *.manifest
+# *.spec
+
+# Testing / Coverage Reports
+# -----------------------------------------------------------------------------------
+*.cover
+*.coverage
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*,cover
+htmlcov/
+.pytest_cache/
+
+# Sphinx documentation
+# -----------------------------------------------------------------------------------
+docs/_build/
+
+# Miscellaneous
+# -----------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
+*.pot
+*.pyt
