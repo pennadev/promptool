@@ -1,193 +1,236 @@
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, scrolledtext
+import os
 
-# pip install ttkthemes
-from ttkthemes import ThemedTk
-from constants import CHECKED_CHAR, UNCHECKED_CHAR
+from PySide6.QtCore import Qt, QSize, QRegularExpression
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtWidgets import (
+    QMainWindow,
+    QWidget,
+    QSplitter,
+    QVBoxLayout,
+    QHBoxLayout,
+    QPushButton,
+    QLineEdit,
+    QTreeView,
+    QTextEdit,
+    QComboBox,
+    QLabel,
+    QCheckBox,
+    QMessageBox,
+    QFileDialog,
+    QFrame,
+    QGroupBox,
+    QHeaderView,
+)
 
-class MainWindow(ThemedTk):
+
+class MainWindow(QMainWindow):
     """
-    The main window (View) of the application.
-    Responsible for creating widgets and displaying data.
-    Delegates all actions to the controller.
+    The main window (View) of the application, built with PySide6.
+    Responsible for creating widgets and displaying data from a model.
+    Delegates all actions to the controller via signals.
     """
-    def __init__(self, controller):
+
+    def __init__(self, controller, model):
         super().__init__()
         self.controller = controller
 
-        self.set_theme("arc")
-        self._setup_styles()
+        self.setWindowTitle("LLM Codebase Prompt Builder")
+        self.setGeometry(100, 100, 1200, 800)
+        self.setMinimumSize(800, 600)
 
-        self.title("LLM Codebase Prompt Builder")
-        self.geometry("1200x800")
-        
-        # --- Variables ---
-        self.token_limit = tk.IntVar(value=32000)
-        self.filter_var = tk.StringVar()
-        self.filter_var.trace_add("write", self.controller.on_filter_changed)
-        self.include_tree_var = tk.BooleanVar(value=True)
+        # Create central widget and main layout
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QHBoxLayout(central_widget)
 
-        self._create_widgets()
+        # Create a splitter to divide left and right panes
+        splitter = QSplitter(Qt.Horizontal)
+        main_layout.addWidget(splitter)
 
-        self.protocol("WM_DELETE_WINDOW", self.controller.on_closing)
+        left_pane = self._create_left_pane()
+        right_pane = self._create_right_pane()
 
-    def _setup_styles(self):
-        self.style = ttk.Style()
-        self.style.configure("Warning.TLabel", foreground="#E53935", font=("Segoe UI", 10, "bold"))
-        self.style.configure("Success.TLabel", foreground="#43A047", font=("Segoe UI", 10, "bold"))
-        self.style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"))
+        splitter.addWidget(left_pane)
+        splitter.addWidget(right_pane)
+        splitter.setSizes([400, 800])  # Initial size ratio
 
-    def _create_widgets(self):
-        paned_window = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
-        paned_window.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        # --- Variables & Connections ---
+        self.token_limit_input.textChanged.connect(
+            self.controller.update_total_token_count
+        )
+        self.tree.setModel(model)
 
-        left_frame = self._create_left_pane(paned_window)
-        right_frame = self._create_right_pane(paned_window)
-        
-        paned_window.add(left_frame, weight=2)
-        paned_window.add(right_frame, weight=3)
+        # Connect signals to controller slots
+        self.select_dir_button.clicked.connect(self.controller.prompt_for_directory)
+        self.refresh_button.clicked.connect(self.controller.refresh_tree)
+        self.settings_button.clicked.connect(self.controller.open_settings)
+        self.filter_input.textChanged.connect(self.controller.on_filter_changed)
+        self.check_visible_button.clicked.connect(
+            lambda: self.controller.toggle_visible_items(True)
+        )
+        self.uncheck_visible_button.clicked.connect(
+            lambda: self.controller.toggle_visible_items(False)
+        )
+        self.history_combobox.currentIndexChanged.connect(
+            self.controller.on_history_select
+        )
+        self.delete_history_button.clicked.connect(self.controller.delete_history_entry)
+        self.copy_tree_button.clicked.connect(self.controller.copy_file_tree)
+        self.generate_button.clicked.connect(self.controller.generate_and_copy)
 
-    def _create_left_pane(self, parent):
-        frame = ttk.Frame(parent)
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(3, weight=1)
+    def closeEvent(self, event):
+        """Handle the window close event."""
+        self.controller.on_closing()
+        super().closeEvent(event)
+
+    def _create_left_pane(self):
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
 
         # Top buttons
-        top_button_frame = ttk.Frame(frame)
-        top_button_frame.grid(row=0, column=0, sticky="ew", pady=(0, 5))
-        top_button_frame.columnconfigure(0, weight=1)
-        top_button_frame.columnconfigure(1, weight=1)
-        ttk.Button(top_button_frame, text="Select Directory", command=self.controller.prompt_for_directory).grid(row=0, column=0, sticky="ew", padx=(0, 2))
-        ttk.Button(top_button_frame, text="Refresh", command=self.controller.refresh_tree).grid(row=0, column=1, sticky="ew", padx=(2, 2))
-        ttk.Button(top_button_frame, text="Settings", command=self.controller.open_settings).grid(row=0, column=2, sticky="e")
+        top_button_layout = QHBoxLayout()
+        self.select_dir_button = QPushButton("Select Directory")
+        self.refresh_button = QPushButton("Refresh")
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setIconSize(QSize(16, 16))  # Example for future icon
+        top_button_layout.addWidget(self.select_dir_button)
+        top_button_layout.addWidget(self.refresh_button)
+        top_button_layout.addStretch()
+        top_button_layout.addWidget(self.settings_button)
+        layout.addLayout(top_button_layout)
 
         # Filter
-        filter_frame = ttk.LabelFrame(frame, text="Filter Files")
-        filter_frame.grid(row=1, column=0, sticky="ew", pady=(5,5))
-        filter_frame.columnconfigure(0, weight=1)
-        ttk.Entry(filter_frame, textvariable=self.filter_var).grid(row=0, column=0, sticky="ew", padx=5, pady=5)
+        filter_group = QGroupBox("Filter Files")
+        filter_layout = QVBoxLayout(filter_group)
+        self.filter_input = QLineEdit()
+        self.filter_input.setPlaceholderText("Filter by name...")
+        filter_layout.addWidget(self.filter_input)
+        layout.addWidget(filter_group)
 
         # Check/Uncheck buttons
-        check_button_frame = ttk.Frame(frame)
-        check_button_frame.grid(row=2, column=0, sticky="ew", pady=(0,5))
-        check_button_frame.columnconfigure(0, weight=1)
-        check_button_frame.columnconfigure(1, weight=1)
-        ttk.Button(check_button_frame, text="Check Visible", command=lambda: self.controller.toggle_visible_items(True)).grid(row=0, column=0, sticky="ew", padx=(0, 2))
-        ttk.Button(check_button_frame, text="Uncheck Visible", command=lambda: self.controller.toggle_visible_items(False)).grid(row=0, column=1, sticky="ew", padx=(2, 0))
+        check_button_layout = QHBoxLayout()
+        self.check_visible_button = QPushButton("Check Visible")
+        self.uncheck_visible_button = QPushButton("Uncheck Visible")
+        check_button_layout.addWidget(self.check_visible_button)
+        check_button_layout.addWidget(self.uncheck_visible_button)
+        layout.addLayout(check_button_layout)
 
         # Treeview
-        self.tree = ttk.Treeview(frame, columns=("state", "tokens"), show="tree headings")
-        self.tree.heading("#0", text="File / Folder")
-        self.tree.heading("state", text="Select")
-        self.tree.heading("tokens", text="Tokens")
-        self.tree.column("#0", stretch=tk.YES, minwidth=250)
-        self.tree.column("state", width=60, anchor="center", stretch=tk.NO)
-        self.tree.column("tokens", width=100, anchor="e", stretch=tk.NO)
-        self.tree.grid(row=3, column=0, sticky="nsew")
-        self.tree.bind("<Button-1>", self.controller.on_tree_click)
-        return frame
+        self.tree = QTreeView()
+        header = self.tree.header()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.tree.setSortingEnabled(True)
+        self.tree.sortByColumn(0, Qt.AscendingOrder)
+        layout.addWidget(self.tree)
 
-    def _create_right_pane(self, parent):
-        frame = ttk.Frame(parent)
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(3, weight=1)
+        return pane
 
-        # Actions
-        actions_frame = ttk.Frame(frame)
-        actions_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        actions_frame.columnconfigure(1, weight=1)
-        self.total_tokens_label = ttk.Label(actions_frame, text="Estimated Tokens: 0")
-        self.total_tokens_label.grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(actions_frame, text="Warn >").grid(row=1, column=0, sticky="w", padx=(0,5))
-        token_limit_entry = ttk.Entry(actions_frame, textvariable=self.token_limit, width=8)
-        token_limit_entry.grid(row=1, column=1, sticky="w")
-        token_limit_entry.bind("<KeyRelease>", lambda e: self.controller.update_total_token_count())
+    def _create_right_pane(self):
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        # Actions/Tokens
+        token_layout = QHBoxLayout()
+        self.total_tokens_label = QLabel("Estimated Tokens: 0")
+        token_layout.addWidget(self.total_tokens_label)
+        token_layout.addStretch()
+        token_layout.addWidget(QLabel("Warn >"))
+        self.token_limit_input = QLineEdit("32000")
+        self.token_limit_input.setValidator(
+            QRegularExpressionValidator(QRegularExpression("[0-9]+"))
+        )
+        self.token_limit_input.setMaximumWidth(80)
+        token_layout.addWidget(self.token_limit_input)
+        layout.addLayout(token_layout)
 
         # History
-        history_frame = ttk.LabelFrame(frame, text="History")
-        history_frame.grid(row=1, column=0, sticky="ew", pady=(10, 5))
-        history_frame.columnconfigure(0, weight=1)
-        self.history_combobox = ttk.Combobox(history_frame, state="readonly")
-        self.history_combobox.grid(row=0, column=0, sticky="ew", padx=5, pady=5)
-        self.history_combobox.bind("<<ComboboxSelected>>", self.controller.on_history_select)
-        ttk.Button(history_frame, text="Delete", command=self.controller.delete_history_entry).grid(row=0, column=1, sticky="e", padx=(0, 5), pady=5)
+        history_group = QGroupBox("History")
+        history_layout = QHBoxLayout(history_group)
+        self.history_combobox = QComboBox()
+        self.history_combobox.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.delete_history_button = QPushButton("Delete")
+        history_layout.addWidget(self.history_combobox, 1)
+        history_layout.addWidget(self.delete_history_button)
+        layout.addWidget(history_group)
 
         # Instructions
-        ttk.Label(frame, text="LLM Instructions:").grid(row=2, column=0, sticky="w", pady=(5, 5))
-        self.instructions_text = scrolledtext.ScrolledText(frame, wrap=tk.WORD, height=10)
-        self.instructions_text.grid(row=3, column=0, sticky="nsew", pady=(0, 10))
+        layout.addWidget(QLabel("LLM Instructions:"))
+        self.instructions_text = QTextEdit()
+        self.instructions_text.setAcceptRichText(False)
+        layout.addWidget(self.instructions_text, 1)  # Give vertical stretch
 
         # Generation
-        generate_frame = ttk.LabelFrame(frame, text="Generate Prompt")
-        generate_frame.grid(row=4, column=0, sticky="ew")
-        generate_frame.columnconfigure(0, weight=1)
-        ttk.Checkbutton(generate_frame, text="Include file tree in prompt", variable=self.include_tree_var).grid(row=0, column=0, sticky="w", padx=5, pady=5)
-        ttk.Button(generate_frame, text="Copy File Tree Only", command=self.controller.copy_file_tree).grid(row=1, column=0, sticky="ew", padx=5, pady=(0,5))
-        ttk.Button(generate_frame, text="Generate & Copy Full Prompt", command=self.controller.generate_and_copy, style="Accent.TButton").grid(row=2, column=0, sticky="ew", ipady=5, padx=5, pady=(0,5))
-        return frame
-    
+        generate_group = QGroupBox("Generate Prompt")
+        generate_layout = QVBoxLayout(generate_group)
+        self.include_tree_var = QCheckBox("Include file tree in prompt")
+        self.include_tree_var.setChecked(True)
+        generate_layout.addWidget(self.include_tree_var)
+        self.copy_tree_button = QPushButton("Copy File Tree Only")
+        generate_layout.addWidget(self.copy_tree_button)
+        self.generate_button = QPushButton("Generate & Copy Full Prompt")
+        self.generate_button.setStyleSheet(
+            "font-weight: bold; background-color: #357ca5; color: white;"
+        )
+        generate_layout.addWidget(self.generate_button)
+        layout.addWidget(generate_group)
+        return pane
+
     # --- Public Methods (for Controller) ---
     def set_window_title(self, title: str):
-        self.title(title)
-        
-    def clear_tree(self):
-        self.tree.delete(*self.tree.get_children())
-        
-    def insert_tree_item(self, parent_id, item_id, text, values, open_state):
-        return self.tree.insert(parent_id, "end", iid=item_id, text=text, values=values, open=open_state)
-    
-    def update_tree_item(self, item_id, values):
-        if self.tree.exists(item_id):
-            self.tree.item(item_id, values=values)
-            
-    def get_tree_item_values(self, item_id):
-        return self.tree.item(item_id, "values")
-        
-    def get_tree_children(self, item_id):
-        return self.tree.get_children(item_id)
+        self.setWindowTitle(title)
+
+    def get_filter_text(self) -> str:
+        """Returns the current text from the filter input box."""
+        return self.filter_input.text()
 
     def set_instructions(self, text: str):
-        self.instructions_text.delete("1.0", tk.END)
-        self.instructions_text.insert(tk.END, text)
+        self.instructions_text.setPlainText(text)
 
     def get_instructions(self) -> str:
-        return self.instructions_text.get("1.0", "end-1c")
+        return self.instructions_text.toPlainText()
 
     def update_token_label(self, total_tokens: int):
         is_over_limit = False
         try:
-            limit = self.token_limit.get()
+            limit = int(self.token_limit_input.text())
             if total_tokens > limit:
                 is_over_limit = True
-        except tk.TclError:
-            pass # Invalid int in entry, use default style
-            
-        style = "Warning.TLabel" if is_over_limit else "Success.TLabel"
-        self.total_tokens_label.config(text=f"Estimated Tokens: {total_tokens:,}", style=style)
+        except ValueError:
+            pass
 
-    def update_history_dropdown(self, display_values: list):
-        self.history_combobox.set('')
-        self.history_combobox['values'] = display_values
-        if display_values:
-            self.history_combobox.set(display_values[0]) # select most recent
-            
-    def get_selected_history_display_text(self):
-        return self.history_combobox.get()
-        
+        style = (
+            "color: #D32F2F; font-weight: bold;" if is_over_limit else "color: #388E3C;"
+        )
+        self.total_tokens_label.setStyleSheet(style)
+        self.total_tokens_label.setText(f"Estimated Tokens: {total_tokens:,}")
+
+    def show_message(self, icon, title, message):
+        msg_box = QMessageBox(self)
+        msg_box.setIcon(icon)
+        msg_box.setText(message)
+        msg_box.setWindowTitle(title)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+        msg_box.exec()
+
     def show_info(self, title, message):
-        messagebox.showinfo(title, message, parent=self)
+        self.show_message(QMessageBox.Information, title, message)
 
     def show_warning(self, title, message):
-        messagebox.showwarning(title, message, parent=self)
-        
+        self.show_message(QMessageBox.Warning, title, message)
+
     def show_error(self, title, message):
-        messagebox.showerror(title, message, parent=self)
+        self.show_message(QMessageBox.Critical, title, message)
 
     def ask_yes_no(self, title, message):
-        return messagebox.askyesno(title, message, parent=self)
+        reply = QMessageBox.question(
+            self, title, message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+        )
+        return reply == QMessageBox.Yes
 
-    def get_directory_path(self, initial_dir):
-        return filedialog.askdirectory(initialdir=initial_dir)
-
-    def run(self):
-        self.mainloop()
+    def get_directory_path(self, initial_dir: str) -> str | None:
+        return QFileDialog.getExistingDirectory(self, "Select Directory", initial_dir)

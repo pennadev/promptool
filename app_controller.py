@@ -2,9 +2,10 @@ import os
 import pyperclip
 from datetime import datetime
 
+from PySide6.QtCore import Qt, QSortFilterProxyModel
+from PySide6.QtGui import QStandardItemModel, QStandardItem
+
 from constants import (
-    CHECKED_CHAR,
-    UNCHECKED_CHAR,
     DEFAULT_IGNORE_DIRS,
     PROMPT_PROJECT_STRUCTURE_TAG,
     PROMPT_USER_QUERY_TAG,
@@ -30,31 +31,41 @@ class AppController:
         # Application state
         self.root_path = ""
         self.file_metadata = {}  # {relative_path: {path, is_dir, token_count, ...}}
-        self.tree_item_map = {}  # {tree_id: relative_path}
 
-        # Initialize and configure the view
-        self.view = MainWindow(self)
+        # Qt Model/View setup
+        self.tree_model = QStandardItemModel()
+        self.tree_model.setHorizontalHeaderLabels(["File / Folder", "Tokens"])
+        self.tree_model.itemChanged.connect(self.on_item_changed)
+
+        self.filter_proxy_model = QSortFilterProxyModel()
+        self.filter_proxy_model.setSourceModel(self.tree_model)
+        self.filter_proxy_model.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.filter_proxy_model.setFilterKeyColumn(
+            0
+        )  # Filter by file/folder name column
+        self.filter_proxy_model.setRecursiveFilteringEnabled(True)
+
+        self._is_updating_checks = False  # Flag to prevent recursive signals
+
+        self.view = MainWindow(self, self.filter_proxy_model)
         self._load_initial_state()
 
     def run(self):
-        """Starts the main application loop."""
-        self.view.run()
+        """Starts the main application loop by showing the main window."""
+        self.view.show()
 
     def _load_initial_state(self):
         """Loads data from the state manager and populates the UI."""
-        # Load settings
         last_prompt = self.state_manager.get(
             "last_prompt", "Analyze the provided code files..."
         )
         self.view.set_instructions(last_prompt)
         self._populate_history_dropdown()
-
-        # Open last directory
         last_dir = self.state_manager.get("last_directory")
         if last_dir and os.path.isdir(last_dir):
             self.open_directory(last_dir)
 
-    # --- UI Event Handlers ---
+    # --- UI Event Handlers (Connected via Signals/Slots) ---
 
     def on_closing(self):
         """Handles the window close event."""
@@ -63,7 +74,6 @@ class AppController:
             self.state_manager.set("last_prompt", self.view.get_instructions())
             self.state_manager.set("checked_paths", self._get_checked_relative_paths())
         self.state_manager.save()
-        self.view.destroy()
 
     def prompt_for_directory(self):
         """Opens a dialog to select a directory."""
@@ -74,7 +84,6 @@ class AppController:
         )
         path = self.view.get_directory_path(initial_dir=initial_dir)
         if path:
-            # Clear previous selections when opening a new directory
             self.state_manager.set("checked_paths", [])
             self.open_directory(path)
 
@@ -90,53 +99,74 @@ class AppController:
         ignore_list = self.state_manager.get(
             "ignore_patterns", list(DEFAULT_IGNORE_DIRS)
         )
-        dialog = SettingsDialog(self.view, "Settings", ignore_list)
-        if dialog.result is not None:
-            self.state_manager.set("ignore_patterns", list(dialog.result))
+        result = SettingsDialog.run(self.view, ignore_list)
+        if result is not None:
+            self.state_manager.set("ignore_patterns", result)
             self.state_manager.save()
             self.refresh_tree()
 
-    def on_tree_click(self, event):
-        """Handles clicks on the treeview to toggle checkbox."""
-        region = self.view.tree.identify_region(event.x, event.y)
-        column = self.view.tree.identify_column(event.x)
-        if region == "cell" and column == "#1":  # Checkbox column
-            item_id = self.view.tree.identify_row(event.y)
-            if item_id:
-                self._toggle_check_recursive(item_id)
-                self.update_total_token_count()
+    def on_item_changed(self, item: QStandardItem):
+        """Handles clicks on the treeview checkboxes."""
+        if self._is_updating_checks or not item.isCheckable():
+            return
 
-    def on_filter_changed(self, *args):
-        """
-        Filters the tree view based on the user's query.
-        This triggers a redraw of the tree with only matching items and their parents.
-        """
-        query = self.view.filter_var.get().lower()
-        self._redisplay_tree(filter_text=query)
+        self._is_updating_checks = True
+        try:
+            state = item.checkState()
+            self._set_check_state_recursive(item, state)
+            # Update parent states
+            parent = item.parent()
+            while parent:
+                self._update_parent_check_state(parent)
+                parent = parent.parent()
+        finally:
+            self._is_updating_checks = False
+
+        self.update_total_token_count()
+        # Persist changes immediately
+        self.state_manager.set("checked_paths", self._get_checked_relative_paths())
+
+    def on_filter_changed(self, text: str):
+        """Filters the tree view based on the user's query."""
+        self.filter_proxy_model.setFilterFixedString(text)
 
     def toggle_visible_items(self, should_check: bool):
         """Checks or unchecks all currently visible items in the tree."""
         if not self.root_path:
             return
 
-        state = CHECKED_CHAR if should_check else UNCHECKED_CHAR
+        state = Qt.Checked if should_check else Qt.Unchecked
+        self._is_updating_checks = True
+        proxy_model = self.filter_proxy_model
+        source_model = self.tree_model
 
-        # Iterate over all items in the visible tree
-        for item_id in self.tree_item_map:
-            if self.view.tree.exists(item_id):
-                self._set_item_check_state(item_id, state)
+        # Iterate through visible items
+        for row in range(proxy_model.rowCount()):
+            proxy_index = proxy_model.index(row, 0)
+            source_index = proxy_model.mapToSource(proxy_index)
+            item = source_model.itemFromIndex(source_index)
+            if item:
+                self._set_check_state_recursive(item, state)
 
+        # Update all parent states after the mass change
+        for row in range(source_model.rowCount()):
+            self._update_parent_check_state(source_model.item(row))
+
+        self._is_updating_checks = False
         self.update_total_token_count()
+        self.state_manager.set("checked_paths", self._get_checked_relative_paths())
 
     def generate_and_copy(self):
         user_query = self.view.get_instructions().strip()
         tree_string = self._generate_tree_string()
         checked_files = self._get_checked_files()
 
-        if not user_query or (
-            not checked_files
+        if (
+            not user_query
+            and not checked_files
             and not (
-                self.view.include_tree_var.get() and len(tree_string.splitlines()) > 1
+                self.view.include_tree_var.isChecked()
+                and len(tree_string.splitlines()) > 1
             )
         ):
             self.view.show_warning(
@@ -149,21 +179,13 @@ class AppController:
             self._populate_history_dropdown()
 
         prompt_parts = []
-        if self.view.include_tree_var.get() and len(tree_string.splitlines()) > 1:
+        if self.view.include_tree_var.isChecked() and len(tree_string.splitlines()) > 1:
             prompt_parts.append(
-                f"""<{PROMPT_PROJECT_STRUCTURE_TAG}>
-{tree_string}
-</{PROMPT_PROJECT_STRUCTURE_TAG}>
-
-"""
+                f"<{PROMPT_PROJECT_STRUCTURE_TAG}>\n{tree_string}\n</{PROMPT_PROJECT_STRUCTURE_TAG}>\n\n"
             )
 
         prompt_parts.append(
-            f"""<{PROMPT_USER_QUERY_TAG}>
-{user_query}
-</{PROMPT_USER_QUERY_TAG}>
-
-"""
+            f"<{PROMPT_USER_QUERY_TAG}>\n{user_query}\n</{PROMPT_USER_QUERY_TAG}>\n\n"
         )
 
         if checked_files:
@@ -172,19 +194,11 @@ class AppController:
                 content, error = self.file_service.get_file_content(meta["path"])
                 if error:
                     prompt_parts.append(
-                        f"""<error path="{rel_path}">
-Could not read file: {error}
-</error>
-
-"""
+                        f'<error path="{rel_path}">\nCould not read file: {error}\n</error>\n\n'
                     )
                 else:
                     prompt_parts.append(
-                        f"""<{PROMPT_DOCUMENT_TAG} path="{rel_path}">
-{content}
-</{PROMPT_DOCUMENT_TAG}>
-
-"""
+                        f'<{PROMPT_DOCUMENT_TAG} path="{rel_path}">\n{content}\n</{PROMPT_DOCUMENT_TAG}>\n\n'
                     )
             prompt_parts.append(f"</{PROMPT_FILE_CONTEXT_TAG}>")
 
@@ -204,10 +218,8 @@ Could not read file: {error}
         pyperclip.copy(tree_string)
         self.view.show_info("Success", "File tree structure copied to clipboard!")
 
-    def on_history_select(self, event=None):
-        display_text = self.view.get_selected_history_display_text()
-        index = self.history_map.get(display_text)
-        if index is None:
+    def on_history_select(self, index: int):
+        if index < 0:
             return
 
         history = self.state_manager.get("prompt_history", [])
@@ -220,11 +232,10 @@ Could not read file: {error}
 
         new_root_path = entry.get("root_path")
         if new_root_path and os.path.isdir(new_root_path):
-            # Check if we need to open a new directory or just refresh
             if self.root_path != new_root_path:
                 self.open_directory(new_root_path)
-            else:
-                self._redisplay_tree()  # Refresh selections in current tree
+            else:  # Just re-apply checks to current tree
+                self._apply_checks_from_state()
                 self.update_total_token_count()
         elif new_root_path:
             self.view.show_error(
@@ -232,27 +243,26 @@ Could not read file: {error}
             )
 
     def delete_history_entry(self):
-        display_text = self.view.get_selected_history_display_text()
-        index = self.history_map.get(display_text)
-        if index is None:
+        index = self.view.history_combobox.currentIndex()
+        if index < 0:
             self.view.show_info(
                 "Information", "Please select a history entry to delete."
             )
             return
 
-        prompt_preview = display_text.split("] ", 1)[-1]
+        history_index = self.view.history_combobox.itemData(index)
+        prompt_preview = self.view.history_combobox.itemText(index).split("] ", 1)[-1]
+
         if self.view.ask_yes_no(
             "Confirm Deletion",
             f"Are you sure you want to delete this entry?\n\n'{prompt_preview}'",
         ):
-            if self.state_manager.delete_from_history(index):
+            if self.state_manager.delete_from_history(history_index):
                 self.state_manager.save()
                 self._populate_history_dropdown()
 
-    # --- Core Logic ---
-
     def open_directory(self, path: str):
-        """Scans a directory, builds the file model, and populates the UI."""
+        """Scans a directory, builds the file model, and populates the UI tree model."""
         self.root_path = path
         self.view.set_window_title(f"LLM Prompt Builder - {os.path.basename(path)}")
         self.file_metadata.clear()
@@ -264,16 +274,15 @@ Could not read file: {error}
             self.root_path, ignore_patterns
         )
 
-        # First pass: build metadata dictionary
+        # Pass 1: build metadata dictionary and calculate individual file tokens
         for item in scanned_items:
             rel_path = item["relative_path"]
             self.file_metadata[rel_path] = item
             item["token_count"] = (
                 0 if item["is_dir"] else self.file_service.estimate_tokens(item["path"])
             )
-            item["children"] = []
 
-        # Second pass: build parent-child relationships and calculate folder tokens
+        # Pass 2: Aggregate token counts up to parent directories
         for rel_path, meta in self.file_metadata.items():
             if not meta["is_dir"]:
                 parent_rel_path = os.path.dirname(rel_path)
@@ -284,77 +293,50 @@ Could not read file: {error}
                         ]
                     parent_rel_path = os.path.dirname(parent_rel_path)
 
-        # Display the full tree
-        self._redisplay_tree()
+        self._populate_tree_model()
         self.update_total_token_count()
 
-    def _redisplay_tree(self, filter_text: str = ""):
-        """
-        Clears and re-populates the treeview based on the file_metadata model and an optional filter.
-        """
-        self.view.clear_tree()
+        # Re-apply the current filter text after reloading the tree data.
+        self.on_filter_changed(self.view.get_filter_text())
 
-        visible_paths = None
-        if filter_text:
-            visible_paths = set()
-            for rel_path, meta in self.file_metadata.items():
-                if filter_text in meta["name"].lower():
-                    # Add the matching item
-                    visible_paths.add(rel_path)
-                    # Add all its parents to ensure it's visible in the hierarchy
-                    parent = os.path.dirname(rel_path)
-                    while parent and parent != ".":
-                        visible_paths.add(parent)
-                        parent = os.path.dirname(parent)
+    def _populate_tree_model(self):
+        """Populates the QStandardItemModel from the file_metadata structure."""
+        self._is_updating_checks = True  # Prevent signals during population
+        self.tree_model.removeRows(0, self.tree_model.rowCount())
 
-        self._populate_treeview(visible_paths)
-
-    def _populate_treeview(self, visible_paths: set = None):
-        """Populates the treeview from the file_metadata structure, optionally filtering items."""
-        self.tree_item_map.clear()
-        checked_paths_set = set(self.state_manager.get("checked_paths", []))
-        parent_map = {"": ""}  # relative_path -> tree_id
-
+        parent_map = {"": self.tree_model.invisibleRootItem()}
         sorted_paths = sorted(
             self.file_metadata.keys(), key=lambda p: p.replace(os.sep, "/")
         )
 
         for rel_path in sorted_paths:
-            # If a filter is active, only show paths in the visible set
-            if visible_paths is not None and rel_path not in visible_paths:
-                continue
-
             meta = self.file_metadata[rel_path]
             parent_rel_path = os.path.dirname(rel_path)
             if parent_rel_path == rel_path:
-                parent_rel_path = ""  # Root item
+                parent_rel_path = ""
 
-            parent_id = parent_map.get(parent_rel_path, "")
+            parent_item = parent_map.get(parent_rel_path, None)
+            if not parent_item:
+                continue  # Should not happen with sorted paths
 
-            # This check prevents adding an orphan if its parent was filtered out.
-            # It shouldn't happen with the current visible_paths logic but is a good safeguard.
-            if parent_rel_path and parent_id == "":
-                continue
+            # Create items for columns
+            name_item = QStandardItem(meta["name"])
+            name_item.setEditable(False)
+            name_item.setCheckable(True)
+            name_item.setData(rel_path, Qt.UserRole)
 
-            initial_state = (
-                CHECKED_CHAR if rel_path in checked_paths_set else UNCHECKED_CHAR
-            )
             tokens = meta["token_count"]
             token_str = f"{tokens:,}" if tokens > 0 else ""
+            token_item = QStandardItem(token_str)
+            token_item.setEditable(False)
+            token_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-            # A filter is active if `visible_paths` is not None.
-            # Only expand nodes if no filter is active.
-            should_open = visible_paths is None
+            parent_item.appendRow([name_item, token_item])
+            parent_map[rel_path] = name_item
 
-            item_id = self.view.insert_tree_item(
-                parent_id,
-                rel_path,
-                meta["name"],
-                (initial_state, token_str),
-                should_open,
-            )
-            parent_map[rel_path] = item_id
-            self.tree_item_map[item_id] = rel_path
+        self._apply_checks_from_state()
+        self._is_updating_checks = False
+        self.view.tree.expandToDepth(0)
 
     def update_total_token_count(self):
         """Calculates and updates the total token count of checked files."""
@@ -363,9 +345,21 @@ Could not read file: {error}
             total += meta.get("token_count", 0)
         self.view.update_token_label(total)
 
+    def _apply_checks_from_state(self):
+        """Sets the checkbox states on the tree model based on persisted state."""
+        checked_paths_set = set(self.state_manager.get("checked_paths", []))
+        iterator = self.tree_model.findItems("*", Qt.MatchWildcard | Qt.MatchRecursive)
+        for item in iterator:
+            rel_path = item.data(Qt.UserRole)
+            if rel_path in checked_paths_set:
+                item.setCheckState(Qt.Checked)
+
+        # Update parent states after setting children
+        for row in range(self.tree_model.rowCount()):
+            self._update_parent_check_state(self.tree_model.item(row))
+
     def _populate_history_dropdown(self):
-        self.history_map = {}
-        display_values = []
+        self.view.history_combobox.clear()
         history = self.state_manager.get("prompt_history", [])
 
         for i, entry in enumerate(reversed(history)):
@@ -374,32 +368,23 @@ Could not read file: {error}
                 ts_str = dt.strftime("%Y-%m-%d %H:%M")
             except (ValueError, KeyError):
                 ts_str = "Unknown Date"
-
             prompt_preview = entry.get("prompt_text", "").strip().split("\n")[0]
             display_text = f"[{ts_str}] {prompt_preview[:60]}" + (
                 "..." if len(prompt_preview) > 60 else ""
             )
-            display_values.append(display_text)
-            self.history_map[display_text] = (
-                len(history) - 1 - i
-            )  # Store original index
+            original_index = len(history) - 1 - i
+            self.view.history_combobox.addItem(display_text, original_index)
 
-        self.view.update_history_dropdown(display_values)
-
-    # --- Helper Methods ---
+        if self.view.history_combobox.count() > 0:
+            self.view.history_combobox.setCurrentIndex(0)
 
     def _get_checked_relative_paths(self) -> list:
-        """Returns a list of all checked relative paths from the master selection state."""
+        """Returns a list of all checked relative paths from the model."""
         checked = []
-        for item_id, rel_path in self.tree_item_map.items():
-            # Check the actual tree item state if it exists, otherwise fall back to persisted state
-            if self.view.tree.exists(item_id):
-                state = self.view.get_tree_item_values(item_id)[0]
-                if state == CHECKED_CHAR:
-                    checked.append(rel_path)
-            # This part is important for selections that are currently filtered out
-            elif rel_path in self.state_manager.get("checked_paths", []):
-                checked.append(rel_path)
+        iterator = self.tree_model.findItems("*", Qt.MatchWildcard | Qt.MatchRecursive)
+        for item in iterator:
+            if item.checkState() == Qt.Checked:
+                checked.append(item.data(Qt.UserRole))
         return sorted(list(set(checked)))
 
     def _get_checked_files(self) -> dict:
@@ -411,36 +396,42 @@ Could not read file: {error}
                 files[rel_path] = meta
         return files
 
-    def _toggle_check_recursive(self, item_id: str):
-        """Recursively toggles the check state of a tree item and its children."""
-        if not item_id or not self.view.tree.exists(item_id):
+    def _set_check_state_recursive(self, item: QStandardItem, state: Qt.CheckState):
+        """Recursively sets the check state for an item and all its children."""
+        item.setCheckState(state)
+        for row in range(item.rowCount()):
+            child_item = item.child(row, 0)
+            self._set_check_state_recursive(child_item, state)
+
+    def _update_parent_check_state(self, parent_item: QStandardItem):
+        """Sets the parent's check state based on its children's states."""
+        if not parent_item:
             return
 
-        current_values = self.view.get_tree_item_values(item_id)
-        current_state = current_values[0]
-        new_state = UNCHECKED_CHAR if current_state == CHECKED_CHAR else CHECKED_CHAR
+        child_count = parent_item.rowCount()
+        if child_count == 0:
+            return
 
-        q = [item_id]
-        while q:
-            curr_id = q.pop(0)
-            self._set_item_check_state(curr_id, new_state)
-            q.extend(self.view.get_tree_children(curr_id))
+        checked_count = 0
+        for row in range(child_count):
+            state = parent_item.child(row, 0).checkState()
+            if state == Qt.Checked:
+                checked_count += 1
+            elif state == Qt.PartiallyChecked:
+                parent_item.setCheckState(Qt.PartiallyChecked)
+                return
 
-        # Persist checkbox state immediately after toggling
-        if self.root_path:
-            self.state_manager.set("checked_paths", self._get_checked_relative_paths())
-
-    def _set_item_check_state(self, item_id, state):
-        if self.view.tree.exists(item_id):
-            values = list(self.view.get_tree_item_values(item_id))
-            values[0] = state
-            self.view.update_tree_item(item_id, tuple(values))
+        if checked_count == 0:
+            parent_item.setCheckState(Qt.Unchecked)
+        elif checked_count == child_count:
+            parent_item.setCheckState(Qt.Checked)
+        else:
+            parent_item.setCheckState(Qt.PartiallyChecked)
 
     def _add_current_state_to_history(self) -> bool:
-        """Adds the current UI state to the history log. Returns True if added."""
+        """Adds the current UI state to the history log."""
         if not self.root_path:
             return False
-
         updated = self.state_manager.add_to_history(
             root_path=self.root_path,
             prompt_text=self.view.get_instructions(),
@@ -451,16 +442,13 @@ Could not read file: {error}
         return updated
 
     def _generate_tree_string(self) -> str:
-        """Generates an ASCII tree string of the checked files and folders."""
+        # This method's logic is UI-independent and remains unchanged.
         if not self.root_path:
             return ""
         checked_paths = self._get_checked_relative_paths()
         if not checked_paths:
             return ""
-
         lines = [f"{os.path.basename(self.root_path)}/"]
-
-        # Create a nested dict structure representing the file tree
         tree_structure = {}
         for path_str in checked_paths:
             parts = path_str.replace("\\", "/").split("/")
@@ -474,7 +462,7 @@ Could not read file: {error}
                 is_last = i == len(items) - 1
                 connector = "└── " if is_last else "├── "
                 lines.append(f"{prefix}{connector}{item}")
-                if level[item]:  # If it's a directory with children
+                if level[item]:
                     new_prefix = prefix + ("    " if is_last else "│   ")
                     builder(level[item], new_prefix)
 
