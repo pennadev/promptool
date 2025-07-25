@@ -1,18 +1,40 @@
 import os
-from typing import List, Dict, Any, Set
-from constants import TEXT_EXTENSIONS
+from typing import List, Dict, Set, Tuple, Optional
+from dataclasses import dataclass
+
+
+@dataclass
+class FileItem:
+    """Represents a single file or directory in the scanned project."""
+
+    name: str
+    path: str
+    relative_path: str
+    is_dir: bool
+    token_count: int = 0
 
 
 class FileService:
     """Handles all file system operations like scanning directories and reading files."""
 
-    def estimate_tokens(self, filepath: str) -> int:
+    def _estimate_tokens(self, filepath: str, source_file_extensions: Set[str]) -> int:
         """
         Estimates the number of tokens in a text file using its size for performance.
+        Also checks for exact filename matches for files without extensions.
         """
-        _, ext = os.path.splitext(filepath)
-        if ext.lower() not in TEXT_EXTENSIONS:
+        if os.path.isdir(filepath):
             return 0
+
+        filename = os.path.basename(filepath)
+        _, ext = os.path.splitext(filename)
+
+        is_source_file = (
+            ext.lower() in source_file_extensions or filename in source_file_extensions
+        )
+
+        if not is_source_file:
+            return 0
+
         try:
             # Using file size is much faster and more memory-efficient than reading
             # the entire file content. The approximation of 1 token ~= 4 bytes is
@@ -22,7 +44,7 @@ class FileService:
         except (IOError, OSError):
             return 0
 
-    def get_file_content(self, filepath: str) -> (str, str | None):
+    def get_file_content(self, filepath: str) -> Tuple[str, Optional[str]]:
         """Reads and returns the content of a file."""
         try:
             with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
@@ -31,45 +53,57 @@ class FileService:
             return "", str(e)
 
     def scan_directory(
-        self, root_path: str, ignore_patterns: Set[str]
-    ) -> List[Dict[str, Any]]:
+        self,
+        root_path: str,
+        ignore_patterns: Set[str],
+        source_file_extensions: Set[str],
+    ) -> Dict[str, FileItem]:
         """
-        Recursively scans a directory and returns a list of file/folder information.
+        Recursively scans a directory, estimates tokens, aggregates them,
+        and returns a flat dictionary of all files and folders.
 
         Args:
             root_path: The absolute path to the directory to scan.
             ignore_patterns: A set of file/folder names to ignore.
+            source_file_extensions: A set of extensions for files to count tokens for.
 
         Returns:
-            A list of dictionaries, where each dictionary represents a file or folder.
+            A dictionary mapping relative paths to FileItem objects.
         """
-        items = []
+        file_items: Dict[str, FileItem] = {}
+
+        # Pass 1: Discover all files and directories, calculating initial token counts for files.
         for dirpath, dirnames, filenames in os.walk(root_path, topdown=True):
-            # Filter ignored directories in-place
-            dirnames[:] = [
-                d
-                for d in dirnames
-                if d not in ignore_patterns and not d.startswith(".")
-            ]
-            filenames = [
-                f
-                for f in filenames
-                if f not in ignore_patterns and not f.startswith(".")
-            ]
+            dirnames[:] = [d for d in dirnames if d not in ignore_patterns]
+            filenames[:] = [f for f in filenames if f not in ignore_patterns]
 
-            # Sort to keep directories first, then files, all alphabetically
-            all_entries = sorted(dirnames) + sorted(filenames)
-
-            for name in all_entries:
+            for name in dirnames:
                 full_path = os.path.join(dirpath, name)
                 relative_path = os.path.normpath(os.path.relpath(full_path, root_path))
+                file_items[relative_path] = FileItem(
+                    name=name, path=full_path, relative_path=relative_path, is_dir=True
+                )
 
-                item_info = {
-                    "name": name,
-                    "path": full_path,
-                    "relative_path": relative_path,
-                    "is_dir": os.path.isdir(full_path),
-                }
-                items.append(item_info)
+            for name in filenames:
+                full_path = os.path.join(dirpath, name)
+                relative_path = os.path.normpath(os.path.relpath(full_path, root_path))
+                token_count = self._estimate_tokens(full_path, source_file_extensions)
+                file_items[relative_path] = FileItem(
+                    name=name,
+                    path=full_path,
+                    relative_path=relative_path,
+                    is_dir=False,
+                    token_count=token_count,
+                )
 
-        return items
+        # Pass 2: Aggregate token counts up to parent directories.
+        # We iterate over all files and propagate their token counts up the directory tree.
+        for rel_path, item in file_items.items():
+            if not item.is_dir and item.token_count > 0:
+                parent_rel_path = os.path.dirname(rel_path)
+                while parent_rel_path:  # Continues as long as it's not the root ('')
+                    if parent_item := file_items.get(parent_rel_path):
+                        parent_item.token_count += item.token_count
+                    parent_rel_path = os.path.dirname(parent_rel_path)
+
+        return file_items

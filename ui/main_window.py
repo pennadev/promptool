@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 
 from PySide6.QtCore import Qt, QSize, QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
@@ -101,6 +102,12 @@ class MainWindow(QMainWindow):
         top_button_layout.addWidget(self.settings_button)
         layout.addLayout(top_button_layout)
 
+        # Current directory display
+        self.current_dir_label = QLabel("No directory selected.")
+        self.current_dir_label.setStyleSheet("font-size: 9pt; color: #666;")
+        self.current_dir_label.setWordWrap(True)
+        layout.addWidget(self.current_dir_label)
+
         # Filter
         filter_group = QGroupBox("Filter Files")
         filter_layout = QVBoxLayout(filter_group)
@@ -184,6 +191,11 @@ class MainWindow(QMainWindow):
     def set_window_title(self, title: str):
         self.setWindowTitle(title)
 
+    def set_current_directory_display(self, text: str):
+        """Updates the label that shows the current directory path."""
+        self.current_dir_label.setText(text)
+        self.current_dir_label.setToolTip(text)
+
     def get_filter_text(self) -> str:
         """Returns the current text from the filter input box."""
         return self.filter_input.text()
@@ -232,5 +244,5 @@ class MainWindow(QMainWindow):
         )
         return reply == QMessageBox.Yes
 
-    def get_directory_path(self, initial_dir: str) -> str | None:
+    def get_directory_path(self, initial_dir: str) -> Optional[str]:
         return QFileDialog.getExistingDirectory(self, "Select Directory", initial_dir)

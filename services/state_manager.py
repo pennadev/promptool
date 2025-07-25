@@ -3,7 +3,13 @@ import os
 from datetime import datetime
 from typing import Dict, Any, List
 
-from constants import SETTINGS_FILE, MAX_HISTORY_ENTRIES, DEFAULT_IGNORE_DIRS
+from constants import (
+    SETTINGS_FILE,
+    MAX_HISTORY_ENTRIES,
+    DEFAULT_IGNORE_DIRS,
+    DEFAULT_SOURCE_FILE_EXTENSIONS,
+)
+
 
 class StateManager:
     """Manages loading and saving application state to a JSON file."""
@@ -16,37 +22,43 @@ class StateManager:
         """Loads state from file, or returns a default structure if file doesn't exist or is invalid."""
         try:
             if os.path.exists(self.settings_path):
-                with open(self.settings_path, 'r') as f:
+                with open(self.settings_path, "r", encoding="utf-8") as f:
                     state = json.load(f)
-                    # Ensure essential keys are present
+                    # Ensure essential keys are present for backward compatibility
                     state.setdefault("prompt_history", [])
                     state.setdefault("ignore_patterns", list(DEFAULT_IGNORE_DIRS))
+                    state.setdefault(
+                        "source_file_extensions", list(DEFAULT_SOURCE_FILE_EXTENSIONS)
+                    )
                     return state
         except (IOError, json.JSONDecodeError) as e:
             print(f"Could not load settings file: {e}. Using default settings.")
-        
-        # Return a default state if loading fails
+
+        # Return a default state if loading fails or file doesn't exist
         return {
             "last_directory": None,
             "last_prompt": "Analyze the provided code files...",
             "checked_paths": [],
             "prompt_history": [],
-            "ignore_patterns": list(DEFAULT_IGNORE_DIRS)
+            "ignore_patterns": list(DEFAULT_IGNORE_DIRS),
+            "source_file_extensions": list(DEFAULT_SOURCE_FILE_EXTENSIONS),
         }
 
     def save(self):
         """Saves the current state to the settings file."""
         try:
-            # Ensure ignore_patterns is a list for JSON compatibility
-            if 'ignore_patterns' in self.state and isinstance(self.state['ignore_patterns'], set):
-                self.state['ignore_patterns'] = sorted(list(self.state['ignore_patterns']))
+            # Ensure sets are converted to lists for JSON compatibility before saving
+            # This makes the save operation robust even if a set is passed by mistake.
+            for key in ["ignore_patterns", "source_file_extensions"]:
+                if key in self.state and isinstance(self.state[key], set):
+                    self.state[key] = sorted(list(self.state[key]))
 
-            with open(self.settings_path, 'w') as f:
-                json.dump(self.state, f, indent=4)
+            with open(self.settings_path, "w", encoding="utf-8") as f:
+                json.dump(self.state, f, indent=2)
         except (IOError, TypeError) as e:
             print(f"Error saving state to {self.settings_path}: {e}")
-            # Optionally, notify the user via a messagebox in the controller
-    
+            # In a real app, you might want to notify the user via a message box.
+
     def get(self, key: str, default: Any = None) -> Any:
         """Gets a value from the state."""
         return self.state.get(key, default)
@@ -55,28 +67,33 @@ class StateManager:
         """Sets a value in the state."""
         self.state[key] = value
 
-    def add_to_history(self, root_path: str, prompt_text: str, checked_paths: List[str]):
-        """Adds a new entry to the prompt history."""
+    def add_to_history(
+        self, root_path: str, prompt_text: str, checked_paths: List[str]
+    ) -> bool:
+        """Adds a new entry to the prompt history if it's different from the last one."""
         history = self.get("prompt_history", [])
-        
+
         new_entry = {
             "timestamp": datetime.now().isoformat(),
             "root_path": root_path,
             "prompt_text": prompt_text,
             "checked_paths": checked_paths,
         }
-        
+
         # Avoid adding duplicate consecutive entries
         if history:
             last = history[-1]
-            if (last.get("prompt_text") == new_entry["prompt_text"] and
-                last.get("root_path") == new_entry["root_path"] and
-                set(last.get("checked_paths", [])) == set(new_entry["checked_paths"])):
-                return False # No change
+            if (
+                last.get("prompt_text") == new_entry["prompt_text"]
+                and last.get("root_path") == new_entry["root_path"]
+                and set(last.get("checked_paths", []))
+                == set(new_entry["checked_paths"])
+            ):
+                return False  # No change, history not updated
 
         history.append(new_entry)
         self.set("prompt_history", history[-MAX_HISTORY_ENTRIES:])
-        return True # History was updated
+        return True  # History was updated
 
     def delete_from_history(self, index: int) -> bool:
         """Deletes a history entry by its index."""

@@ -1,7 +1,7 @@
 import os
 
 # --- File System Constants ---
-TEXT_EXTENSIONS = {
+DEFAULT_SOURCE_FILE_EXTENSIONS = {
     ".txt",
     ".md",
     ".py",
@@ -29,24 +29,44 @@ TEXT_EXTENSIONS = {
     ".rb",
     ".rs",
     ".swift",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".sql",
+    ".dockerfile",
+    "Dockerfile",
+    ".gitignore",
+    ".csproj",
+    ".sln",
+    ".pro",
+    ".properties",
+    ".gradle",
+    ".kts",
 }
 DEFAULT_IGNORE_DIRS = {
     "__pycache__",
     "node_modules",
     ".git",
     ".vscode",
+    ".idea",
     "venv",
     ".env",
     "build",
     "dist",
-    
+    "target",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "*.egg-info",
+    "bin",
+    "obj",
 }
-
 # --- State Management ---
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".llm_prompt_builder_state.json")
 MAX_HISTORY_ENTRIES = 50
 
-# --- UI Constants (Tkinter-specific constants removed) ---
+# --- UI Constants ---
+# (No UI-specific constants needed at this level)
 
 # --- Prompt Generation ---
 PROMPT_PROJECT_STRUCTURE_TAG = "project_structure"
