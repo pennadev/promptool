@@ -145,12 +145,20 @@ class MainWindow(QMainWindow):
 
         return pane
 
-    def _create_right_pane(self):
+    def _create_right_pane(self) -> QWidget:
         pane = QWidget()
         layout = QVBoxLayout(pane)
         layout.setSpacing(10)
 
-        # --- Token count and warning ---
+        self._create_token_section(layout)
+        self._create_history_section(layout)
+        self._create_system_prompt_section(layout)
+        self._create_instructions_section(layout)
+        self._create_actions_section(layout)
+
+        return pane
+
+    def _create_token_section(self, layout: QVBoxLayout):
         token_layout = QHBoxLayout()
         self.total_tokens_label = QLabel("Estimated Tokens: 0")
         token_layout.addWidget(self.total_tokens_label)
@@ -164,7 +172,7 @@ class MainWindow(QMainWindow):
         token_layout.addWidget(self.token_limit_input)
         layout.addLayout(token_layout)
 
-        # --- History Section ---
+    def _create_history_section(self, layout: QVBoxLayout):
         history_layout = QHBoxLayout()
         history_layout.addWidget(QLabel("History:"))
         self.history_combobox = QComboBox()
@@ -175,7 +183,7 @@ class MainWindow(QMainWindow):
         history_layout.addWidget(self.delete_history_button)
         layout.addLayout(history_layout)
 
-        # --- System Prompt Section ---
+    def _create_system_prompt_section(self, layout: QVBoxLayout):
         layout.addWidget(QLabel("System Prompt:"))
 
         system_prompt_actions_layout = QHBoxLayout()
@@ -193,12 +201,10 @@ class MainWindow(QMainWindow):
         self.system_prompt_text.setPlaceholderText(
             "e.g., You are a helpful AI assistant specializing in Python."
         )
-        self.system_prompt_text.setMaximumHeight(
-            80
-        )  # Keep it from taking too much space
+        self.system_prompt_text.setMaximumHeight(80)
         layout.addWidget(self.system_prompt_text)
 
-        # --- Instructions Section ---
+    def _create_instructions_section(self, layout: QVBoxLayout):
         layout.addWidget(QLabel("LLM Instructions (User Query):"))
         self.instructions_text = QTextEdit()
         self.instructions_text.setAcceptRichText(False)
@@ -207,7 +213,7 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(self.instructions_text, 1)
 
-        # --- Generation Actions ---
+    def _create_actions_section(self, layout: QVBoxLayout):
         self.include_tree_var = QCheckBox("Include file tree structure in prompt")
         self.include_tree_var.setChecked(True)
         layout.addWidget(self.include_tree_var)
@@ -226,8 +232,6 @@ class MainWindow(QMainWindow):
         action_buttons_layout.addStretch()
         action_buttons_layout.addWidget(self.generate_button)
         layout.addLayout(action_buttons_layout)
-
-        return pane
 
     # --- Public API for Controller ---
 
