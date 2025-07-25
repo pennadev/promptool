@@ -1,7 +1,7 @@
 import json
 import os
 from datetime import datetime
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Set
 
 from constants import (
     SETTINGS_FILE,
@@ -13,6 +13,8 @@ from constants import (
 
 class StateManager:
     """Manages loading and saving application state to a JSON file."""
+
+    _SET_KEYS = {"ignore_patterns", "source_file_extensions"}
 
     def __init__(self, settings_path: str = SETTINGS_FILE):
         self.settings_path = settings_path
@@ -47,25 +49,30 @@ class StateManager:
     def save(self):
         """Saves the current state to the settings file."""
         try:
-            # Ensure sets are converted to lists for JSON compatibility before saving
-            # This makes the save operation robust even if a set is passed by mistake.
-            for key in ["ignore_patterns", "source_file_extensions"]:
-                if key in self.state and isinstance(self.state[key], set):
-                    self.state[key] = sorted(list(self.state[key]))
-
             with open(self.settings_path, "w", encoding="utf-8") as f:
                 json.dump(self.state, f, indent=2)
         except (IOError, TypeError) as e:
             print(f"Error saving state to {self.settings_path}: {e}")
-            # In a real app, you might want to notify the user via a message box.
 
     def get(self, key: str, default: Any = None) -> Any:
-        """Gets a value from the state."""
-        return self.state.get(key, default)
+        """
+        Gets a value from the state.
+        Transparently converts lists to sets for specific keys.
+        """
+        value = self.state.get(key, default)
+        if key in self._SET_KEYS and isinstance(value, list):
+            return set(value)
+        return value
 
     def set(self, key: str, value: Any):
-        """Sets a value in the state."""
-        self.state[key] = value
+        """
+        Sets a value in the state.
+        Transparently converts sets to sorted lists for JSON compatibility.
+        """
+        if key in self._SET_KEYS and isinstance(value, set):
+            self.state[key] = sorted(list(value))
+        else:
+            self.state[key] = value
 
     def add_to_history(
         self, root_path: str, prompt_text: str, checked_paths: List[str]

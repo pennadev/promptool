@@ -96,14 +96,19 @@ class FileService:
                     token_count=token_count,
                 )
 
-        # Pass 2: Aggregate token counts up to parent directories.
-        # We iterate over all files and propagate their token counts up the directory tree.
-        for rel_path, item in file_items.items():
-            if not item.is_dir and item.token_count > 0:
+        # Pass 2: Aggregate token counts up to parent directories efficiently.
+        # We sort paths by depth (number of separators) in descending order,
+        # ensuring that children are processed before their parents.
+        sorted_paths = sorted(
+            file_items.keys(), key=lambda p: p.count(os.sep), reverse=True
+        )
+
+        for rel_path in sorted_paths:
+            item = file_items[rel_path]
+            if item.token_count > 0:
                 parent_rel_path = os.path.dirname(rel_path)
-                while parent_rel_path:  # Continues as long as it's not the root ('')
-                    if parent_item := file_items.get(parent_rel_path):
-                        parent_item.token_count += item.token_count
-                    parent_rel_path = os.path.dirname(parent_rel_path)
+                # For top-level items, parent is '', which is not in file_items. This is correct.
+                if parent_item := file_items.get(parent_rel_path):
+                    parent_item.token_count += item.token_count
 
         return file_items

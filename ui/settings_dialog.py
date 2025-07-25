@@ -71,13 +71,12 @@ class SettingsDialog(QDialog):
     @staticmethod
     def run(
         parent, initial_ignore_list: List[str], initial_extensions_list: List[str]
-    ) -> Optional[Tuple[List[str], List[str]]]:
+    ) -> Optional[Tuple[Set[str], Set[str]]]:
         """
         Creates, runs the dialog, and returns the result.
-        Returns a tuple of (ignore_list, extensions_list) on success, None on cancellation.
+        Returns a tuple of (ignore_set, extensions_set) on success, None on cancellation.
         """
         dialog = SettingsDialog(parent, initial_ignore_list, initial_extensions_list)
         if dialog.exec() == QDialog.Accepted:
-            ignore_set, extensions_set = dialog.get_settings()
-            return sorted(list(ignore_set)), sorted(list(extensions_set))
+            return dialog.get_settings()
         return None
