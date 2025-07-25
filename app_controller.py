@@ -9,6 +9,7 @@ import pyperclip
 from constants import (
     DEFAULT_IGNORE_DIRS,
     DEFAULT_SOURCE_FILE_EXTENSIONS,
+    DEFAULT_SYSTEM_PROMPT,
 )
 from services.state_manager import StateManager
 from services.file_service import FileService, FileItem
@@ -35,7 +36,7 @@ class AppController:
         # Qt Model/View setup
         self.tree_model = QStandardItemModel()
         self.tree_model.setHorizontalHeaderLabels(["File / Folder", "Tokens"])
-        
+
         self.tree_model.itemChanged.connect(self.on_item_changed)
 
         self.filter_proxy_model = QSortFilterProxyModel()
@@ -61,8 +62,15 @@ class AppController:
         last_prompt = self.state_manager.get(
             "last_prompt", "Analyze the provided code files..."
         )
+        last_system_prompt = self.state_manager.get(
+            "last_system_prompt", DEFAULT_SYSTEM_PROMPT
+        )
         self.view.set_instructions(last_prompt)
+        self.view.set_system_prompt(last_system_prompt)
+
         self._populate_history_dropdown()
+        self._populate_system_prompts_dropdown()
+
         last_dir = self.state_manager.get("last_directory")
         if last_dir and os.path.isdir(last_dir):
             self.open_directory(last_dir, from_startup=True)
@@ -73,6 +81,7 @@ class AppController:
 
     def on_closing(self):
         """Handles the window close event, saving the current state."""
+        self.state_manager.set("last_system_prompt", self.view.get_system_prompt())
         if self.root_path:
             self.state_manager.set("last_directory", self.root_path)
             self.state_manager.set("last_prompt", self.view.get_instructions())
@@ -211,6 +220,15 @@ class AppController:
             "Success", f"Prompt for {len(checked_files)} files copied to clipboard!"
         )
 
+    def copy_system_prompt(self):
+        """Copies the system prompt text to the clipboard."""
+        system_prompt = self.view.get_system_prompt().strip()
+        if not system_prompt:
+            self.view.show_warning("No Content", "System prompt is empty.")
+            return
+        pyperclip.copy(system_prompt)
+        self.view.show_info("Success", "System prompt copied to clipboard!")
+
     def copy_file_tree(self):
         """Generates and copies only the file tree structure."""
         tree_string = prompt_service.generate_tree_structure_string(
@@ -226,7 +244,7 @@ class AppController:
 
     def on_history_select(self, index: int):
         """Loads a state from the selected history entry."""
-        if index < 0:
+        if index <= 0:  # Also catches the placeholder at index 0
             return
 
         history_data = self.view.get_selected_history_data()
@@ -239,6 +257,9 @@ class AppController:
 
         entry = history[history_data]
         self.view.set_instructions(entry.get("prompt_text", ""))
+        self.view.set_system_prompt(
+            entry.get("system_prompt_text", DEFAULT_SYSTEM_PROMPT)
+        )
 
         new_root_path = entry.get("root_path")
         if new_root_path and os.path.isdir(new_root_path):
@@ -258,7 +279,7 @@ class AppController:
     def delete_history_entry(self):
         """Deletes the currently selected history entry."""
         index = self.view.get_current_history_index()
-        if index < 0:
+        if index <= 0:
             self.view.show_info(
                 "Information", "Please select a history entry to delete."
             )
@@ -274,6 +295,50 @@ class AppController:
             if self.state_manager.delete_from_history(history_index):
                 self.state_manager.save()
                 self._populate_history_dropdown()
+
+    def on_system_prompt_select(self, index: int):
+        """Loads a saved system prompt into the text edit."""
+        if index <= 0:  # Ignore placeholder
+            return
+        selected_prompt = self.view.get_selected_system_prompt_text()
+        if selected_prompt:
+            self.view.set_system_prompt(selected_prompt)
+
+    def save_system_prompt(self):
+        """Saves the current system prompt text to the list."""
+        prompt_text = self.view.get_system_prompt().strip()
+        if not prompt_text:
+            self.view.show_warning("Cannot Save", "System prompt cannot be empty.")
+            return
+
+        if self.state_manager.add_system_prompt(prompt_text):
+            self.state_manager.save()
+            self._populate_system_prompts_dropdown()
+            self.view.show_info("Success", "System prompt saved.")
+        else:
+            self.view.show_info("Information", "This system prompt is already saved.")
+
+    def delete_system_prompt(self):
+        """Deletes the selected system prompt from the list."""
+        selected_prompt = self.view.get_selected_system_prompt_text()
+        if not selected_prompt:
+            self.view.show_info(
+                "Information",
+                "Please select a system prompt from the dropdown to delete.",
+            )
+            return
+
+        if self.view.ask_yes_no(
+            "Confirm Deletion",
+            f"Are you sure you want to delete this system prompt?\n\n'{selected_prompt[:80]}...'",
+        ):
+            if self.state_manager.delete_system_prompt(selected_prompt):
+                self.state_manager.save()
+                # If the deleted prompt is the one in the text box, clear the box
+                if self.view.get_system_prompt().strip() == selected_prompt:
+                    self.view.set_system_prompt("")
+                self._populate_system_prompts_dropdown()
+                self.view.show_info("Success", "System prompt deleted.")
 
     # --- Core Logic ---
 
@@ -436,6 +501,11 @@ class AppController:
 
         self.view.populate_history(history_items)
 
+    def _populate_system_prompts_dropdown(self):
+        """Gets system prompts from state and tells view to display them."""
+        prompts = self.state_manager.get_system_prompts()
+        self.view.populate_system_prompts(prompts)
+
     def _get_checked_paths_for_tree(self) -> List[str]:
         """Gets all paths that should be rendered in the tree structure (checked or partial)."""
         paths = []
@@ -468,6 +538,7 @@ class AppController:
         updated = self.state_manager.add_to_history(
             root_path=self.root_path,
             prompt_text=self.view.get_instructions(),
+            system_prompt_text=self.view.get_system_prompt(),
             checked_paths=self._get_checked_paths_for_history(),
         )
         if updated:

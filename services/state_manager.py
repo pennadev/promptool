@@ -6,8 +6,10 @@ from typing import Dict, Any, List, Set
 from constants import (
     SETTINGS_FILE,
     MAX_HISTORY_ENTRIES,
+    MAX_SYSTEM_PROMPTS,
     DEFAULT_IGNORE_DIRS,
     DEFAULT_SOURCE_FILE_EXTENSIONS,
+    DEFAULT_SYSTEM_PROMPT,
 )
 
 
@@ -32,6 +34,8 @@ class StateManager:
                     state.setdefault(
                         "source_file_extensions", list(DEFAULT_SOURCE_FILE_EXTENSIONS)
                     )
+                    state.setdefault("system_prompts", [])
+                    state.setdefault("last_system_prompt", DEFAULT_SYSTEM_PROMPT)
                     return state
         except (IOError, json.JSONDecodeError) as e:
             print(f"Could not load settings file: {e}. Using default settings.")
@@ -40,8 +44,10 @@ class StateManager:
         return {
             "last_directory": None,
             "last_prompt": "Analyze the provided code files...",
+            "last_system_prompt": DEFAULT_SYSTEM_PROMPT,
             "checked_paths": [],
             "prompt_history": [],
+            "system_prompts": [],
             "ignore_patterns": list(DEFAULT_IGNORE_DIRS),
             "source_file_extensions": list(DEFAULT_SOURCE_FILE_EXTENSIONS),
         }
@@ -74,8 +80,14 @@ class StateManager:
         else:
             self.state[key] = value
 
+    # --- History Management ---
+
     def add_to_history(
-        self, root_path: str, prompt_text: str, checked_paths: List[str]
+        self,
+        root_path: str,
+        prompt_text: str,
+        system_prompt_text: str,
+        checked_paths: List[str],
     ) -> bool:
         """Adds a new entry to the prompt history if it's different from the last one."""
         history = self.get("prompt_history", [])
@@ -84,6 +96,7 @@ class StateManager:
             "timestamp": datetime.now().isoformat(),
             "root_path": root_path,
             "prompt_text": prompt_text,
+            "system_prompt_text": system_prompt_text,
             "checked_paths": checked_paths,
         }
 
@@ -92,6 +105,7 @@ class StateManager:
             last = history[-1]
             if (
                 last.get("prompt_text") == new_entry["prompt_text"]
+                and last.get("system_prompt_text") == new_entry["system_prompt_text"]
                 and last.get("root_path") == new_entry["root_path"]
                 and set(last.get("checked_paths", []))
                 == set(new_entry["checked_paths"])
@@ -108,5 +122,30 @@ class StateManager:
         if 0 <= index < len(history):
             history.pop(index)
             self.set("prompt_history", history)
+            return True
+        return False
+
+    # --- System Prompt Management ---
+
+    def get_system_prompts(self) -> List[str]:
+        """Returns the list of saved system prompts."""
+        return self.get("system_prompts", [])
+
+    def add_system_prompt(self, prompt_text: str) -> bool:
+        """Adds a new system prompt if it doesn't already exist."""
+        prompts = self.get_system_prompts()
+        if prompt_text and prompt_text not in prompts:
+            prompts.append(prompt_text)
+            # Keep it sorted and capped
+            self.set("system_prompts", sorted(prompts)[-MAX_SYSTEM_PROMPTS:])
+            return True
+        return False
+
+    def delete_system_prompt(self, prompt_text: str) -> bool:
+        """Deletes a system prompt by its text content."""
+        prompts = self.get_system_prompts()
+        if prompt_text in prompts:
+            prompts.remove(prompt_text)
+            self.set("system_prompts", prompts)
             return True
         return False

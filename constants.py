@@ -64,11 +64,13 @@ DEFAULT_IGNORE_DIRS = {
 # --- State Management ---
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".llm_prompt_builder_state.json")
 MAX_HISTORY_ENTRIES = 50
+MAX_SYSTEM_PROMPTS = 50
 
 # --- UI Constants ---
-# (No UI-specific constants needed at this level)
+DEFAULT_SYSTEM_PROMPT = "You are a helpful AI assistant."
 
 # --- Prompt Generation ---
+PROMPT_SYSTEM_TAG = "system_prompt"
 PROMPT_PROJECT_STRUCTURE_TAG = "project_structure"
 PROMPT_USER_QUERY_TAG = "user_query"
 PROMPT_FILE_CONTEXT_TAG = "file_context"

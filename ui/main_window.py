@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QMessageBox,
     QFileDialog,
-    QGroupBox,
     QHeaderView,
 )
 
@@ -55,7 +54,7 @@ class MainWindow(QMainWindow):
         splitter.setSizes([400, 800])
 
         self.token_limit_input.textChanged.connect(
-            self.controller.update_total_token_count
+            lambda: self.controller.update_total_token_count()
         )
         self.tree.setModel(model)
 
@@ -74,6 +73,22 @@ class MainWindow(QMainWindow):
             self.controller.on_history_select
         )
         self.delete_history_button.clicked.connect(self.controller.delete_history_entry)
+
+        # System Prompt connections
+        self.system_prompt_combobox.currentIndexChanged.connect(
+            self.controller.on_system_prompt_select
+        )
+        self.save_system_prompt_button.clicked.connect(
+            self.controller.save_system_prompt
+        )
+        self.delete_system_prompt_button.clicked.connect(
+            self.controller.delete_system_prompt
+        )
+
+        # Action button connections
+        self.copy_system_prompt_button.clicked.connect(
+            self.controller.copy_system_prompt
+        )
         self.copy_tree_button.clicked.connect(self.controller.copy_file_tree)
         self.generate_button.clicked.connect(self.controller.generate_and_copy)
 
@@ -85,11 +100,11 @@ class MainWindow(QMainWindow):
     def _create_left_pane(self):
         pane = QWidget()
         layout = QVBoxLayout(pane)
-        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
 
+        # --- Top controls: Directory selection and settings ---
         top_button_layout = QHBoxLayout()
-        self.select_dir_button = QPushButton("Select Directory")
+        self.select_dir_button = QPushButton("Open Folder...")
         self.refresh_button = QPushButton("Refresh")
         self.settings_button = QPushButton("Settings")
         top_button_layout.addWidget(self.select_dir_button)
@@ -103,12 +118,12 @@ class MainWindow(QMainWindow):
         self.current_dir_label.setWordWrap(True)
         layout.addWidget(self.current_dir_label)
 
-        filter_group = QGroupBox("Filter Files")
-        filter_layout = QVBoxLayout(filter_group)
+        # --- Filtering and selection (replaces QGroupBox) ---
+        layout.addWidget(QLabel("Filter Files & Folders:"))
         self.filter_input = QLineEdit()
         self.filter_input.setPlaceholderText("Filter by name...")
-        filter_layout.addWidget(self.filter_input)
-        layout.addWidget(filter_group)
+        self.filter_input.setClearButtonEnabled(True)
+        layout.addWidget(self.filter_input)
 
         check_button_layout = QHBoxLayout()
         self.check_visible_button = QPushButton("Check Visible")
@@ -117,7 +132,9 @@ class MainWindow(QMainWindow):
         check_button_layout.addWidget(self.uncheck_visible_button)
         layout.addLayout(check_button_layout)
 
+        # --- File tree view ---
         self.tree = QTreeView()
+        self.tree.setAlternatingRowColors(True)
         header = self.tree.header()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -130,9 +147,9 @@ class MainWindow(QMainWindow):
     def _create_right_pane(self):
         pane = QWidget()
         layout = QVBoxLayout(pane)
-        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
+        # --- Token count and warning ---
         token_layout = QHBoxLayout()
         self.total_tokens_label = QLabel("Estimated Tokens: 0")
         token_layout.addWidget(self.total_tokens_label)
@@ -146,33 +163,67 @@ class MainWindow(QMainWindow):
         token_layout.addWidget(self.token_limit_input)
         layout.addLayout(token_layout)
 
-        history_group = QGroupBox("History")
-        history_layout = QHBoxLayout(history_group)
+        # --- History Section ---
+        history_layout = QHBoxLayout()
+        history_layout.addWidget(QLabel("History:"))
         self.history_combobox = QComboBox()
+        self.history_combobox.setPlaceholderText("Load from history...")
         self.history_combobox.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.delete_history_button = QPushButton("Delete")
         history_layout.addWidget(self.history_combobox, 1)
         history_layout.addWidget(self.delete_history_button)
-        layout.addWidget(history_group)
+        layout.addLayout(history_layout)
 
-        layout.addWidget(QLabel("LLM Instructions:"))
+        # --- System Prompt Section ---
+        layout.addWidget(QLabel("System Prompt:"))
+
+        system_prompt_actions_layout = QHBoxLayout()
+        self.system_prompt_combobox = QComboBox()
+        self.system_prompt_combobox.setPlaceholderText("Load a saved system prompt...")
+        self.save_system_prompt_button = QPushButton("Save")
+        self.delete_system_prompt_button = QPushButton("Delete")
+        system_prompt_actions_layout.addWidget(self.system_prompt_combobox, 1)
+        system_prompt_actions_layout.addWidget(self.save_system_prompt_button)
+        system_prompt_actions_layout.addWidget(self.delete_system_prompt_button)
+        layout.addLayout(system_prompt_actions_layout)
+
+        self.system_prompt_text = QTextEdit()
+        self.system_prompt_text.setAcceptRichText(False)
+        self.system_prompt_text.setPlaceholderText(
+            "e.g., You are a helpful AI assistant specializing in Python."
+        )
+        self.system_prompt_text.setMaximumHeight(
+            80
+        )  # Keep it from taking too much space
+        layout.addWidget(self.system_prompt_text)
+
+        # --- Instructions Section ---
+        layout.addWidget(QLabel("LLM Instructions (User Query):"))
         self.instructions_text = QTextEdit()
         self.instructions_text.setAcceptRichText(False)
+        self.instructions_text.setPlaceholderText(
+            "e.g., Analyze the provided code for potential bugs."
+        )
         layout.addWidget(self.instructions_text, 1)
 
-        generate_group = QGroupBox("Generate Prompt")
-        generate_layout = QVBoxLayout(generate_group)
-        self.include_tree_var = QCheckBox("Include file tree in prompt")
+        # --- Generation Actions ---
+        self.include_tree_var = QCheckBox("Include file tree structure in prompt")
         self.include_tree_var.setChecked(True)
-        generate_layout.addWidget(self.include_tree_var)
+        layout.addWidget(self.include_tree_var)
+
+        action_buttons_layout = QHBoxLayout()
+        self.copy_system_prompt_button = QPushButton("Copy System Prompt Only")
         self.copy_tree_button = QPushButton("Copy File Tree Only")
-        generate_layout.addWidget(self.copy_tree_button)
         self.generate_button = QPushButton("Generate & Copy Full Prompt")
         self.generate_button.setStyleSheet(
             "font-weight: bold; background-color: #357ca5; color: white;"
         )
-        generate_layout.addWidget(self.generate_button)
-        layout.addWidget(generate_group)
+        action_buttons_layout.addWidget(self.copy_system_prompt_button)
+        action_buttons_layout.addWidget(self.copy_tree_button)
+        action_buttons_layout.addStretch()
+        action_buttons_layout.addWidget(self.generate_button)
+        layout.addLayout(action_buttons_layout)
+
         return pane
 
     # --- Public API for Controller ---
@@ -192,6 +243,12 @@ class MainWindow(QMainWindow):
 
     def get_instructions(self) -> str:
         return self.instructions_text.toPlainText()
+
+    def set_system_prompt(self, text: str):
+        self.system_prompt_text.setPlainText(text)
+
+    def get_system_prompt(self) -> str:
+        return self.system_prompt_text.toPlainText()
 
     def is_include_tree_checked(self) -> bool:
         return self.include_tree_var.isChecked()
@@ -213,14 +270,50 @@ class MainWindow(QMainWindow):
     def populate_history(self, items: List[Tuple[str, int]]):
         self.history_combobox.blockSignals(True)
         try:
+            current_data = self.history_combobox.currentData()
             self.history_combobox.clear()
+            # Add a non-selectable placeholder item at the top.
+            self.history_combobox.addItem("Load from history...")
+            self.history_combobox.model().item(0).setEnabled(False)
+
             for text, data in items:
                 self.history_combobox.addItem(text, data)
-            self.history_combobox.setCurrentIndex(-1)
+
+            # Try to restore selection if it still exists
+            idx = self.history_combobox.findData(current_data)
+            self.history_combobox.setCurrentIndex(idx if idx != -1 else 0)
+
         finally:
             self.history_combobox.blockSignals(False)
 
+    def populate_system_prompts(self, items: List[str]):
+        self.system_prompt_combobox.blockSignals(True)
+        try:
+            current_text = self.system_prompt_combobox.currentText()
+            self.system_prompt_combobox.clear()
+            self.system_prompt_combobox.addItem("Load a saved system prompt...")
+            self.system_prompt_combobox.model().item(0).setEnabled(False)
+
+            for text in items:
+                self.system_prompt_combobox.addItem(text)
+
+            # Restore selection if it still exists
+            idx = self.system_prompt_combobox.findText(current_text)
+            self.system_prompt_combobox.setCurrentIndex(idx if idx != -1 else 0)
+
+        finally:
+            self.system_prompt_combobox.blockSignals(False)
+
+    def get_selected_system_prompt_text(self) -> Optional[str]:
+        # Return None if placeholder is selected
+        if self.system_prompt_combobox.currentIndex() <= 0:
+            return None
+        return self.system_prompt_combobox.currentText()
+
     def get_selected_history_data(self) -> Any:
+        # Return None if placeholder is selected
+        if self.history_combobox.currentIndex() <= 0:
+            return None
         return self.history_combobox.currentData()
 
     def get_current_history_index(self) -> int:
