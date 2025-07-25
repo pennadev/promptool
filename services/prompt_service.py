@@ -48,26 +48,39 @@ def generate_prompt_string(
     prompt_parts = []
 
     if include_tree and len(tree_string.splitlines()) > 1:
+        # For tree structure, a text code block is good for visibility
         prompt_parts.append(
-            f"<{PROMPT_PROJECT_STRUCTURE_TAG}>\n{tree_string}\n</{PROMPT_PROJECT_STRUCTURE_TAG}>\n\n"
+            f"{{{{{PROMPT_PROJECT_STRUCTURE_TAG}}}}}\n"
+            f"```text\n{tree_string}\n```\n"
+            f"{{{{/{PROMPT_PROJECT_STRUCTURE_TAG}}}}}"
         )
 
     prompt_parts.append(
-        f"<{PROMPT_USER_QUERY_TAG}>\n{user_query}\n</{PROMPT_USER_QUERY_TAG}>\n\n"
+        f"{{{{{PROMPT_USER_QUERY_TAG}}}}}\n{user_query}\n{{{{/{PROMPT_USER_QUERY_TAG}}}}}"
     )
 
     if checked_files:
-        prompt_parts.append(f"<{PROMPT_FILE_CONTEXT_TAG}>\n")
+        file_contents = []
         for rel_path, meta in sorted(checked_files.items()):
             content, error = get_file_content_func(meta.path)
             if error:
-                prompt_parts.append(
-                    f'<error path="{rel_path}">\nCould not read file: {error}\n</error>\n\n'
+                file_contents.append(
+                    f'{{{{error path="{rel_path}"}}}}\nCould not read file: {error}\n{{{{/error}}}}'
                 )
             else:
-                prompt_parts.append(
-                    f'<{PROMPT_DOCUMENT_TAG} path="{rel_path}">\n{content}\n</{PROMPT_DOCUMENT_TAG}>\n\n'
+                _, ext = os.path.splitext(rel_path)
+                lang = ext.lstrip(".") if ext else ""
+                file_contents.append(
+                    f'{{{{{PROMPT_DOCUMENT_TAG} path="{rel_path}"}}}}\n'
+                    f"```{lang}\n{content}\n```\n"
+                    f"{{{{/{PROMPT_DOCUMENT_TAG}}}}}"
                 )
-        prompt_parts.append(f"</{PROMPT_FILE_CONTEXT_TAG}>")
 
-    return "".join(prompt_parts).strip()
+        if file_contents:
+            prompt_parts.append(
+                f"{{{{{PROMPT_FILE_CONTEXT_TAG}}}}}\n"
+                + "\n\n".join(file_contents)
+                + f"\n{{{{/{PROMPT_FILE_CONTEXT_TAG}}}}}"
+            )
+
+    return "\n\n".join(prompt_parts).strip()

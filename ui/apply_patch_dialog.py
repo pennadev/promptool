@@ -63,7 +63,7 @@ class ApplyPatchDialog(QDialog):
         layout.addWidget(self.paste_text_edit)
 
         self.status_label = QLabel()
-        self.status_label.setStyleSheet("color: #D32F2F;")  # Red color for errors
+        self.status_label.setStyleSheet("color: #E57373;")  # Red color for errors
         layout.addWidget(self.status_label)
 
         button_layout = QHBoxLayout()
@@ -106,7 +106,7 @@ class ApplyPatchDialog(QDialog):
         self.back_button = QPushButton("<- Back")
         self.back_button.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
         self.apply_button = QPushButton("Apply Selected Changes")
-        self.apply_button.setStyleSheet("font-weight: bold;")
+        self.apply_button.setObjectName("apply_button")
         self.apply_button.clicked.connect(self.apply_changes)
         self.apply_button.setDefault(True)
         cancel_button = QPushButton("Cancel")

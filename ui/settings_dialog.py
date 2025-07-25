@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
     QTextEdit,
     QDialogButtonBox,
     QLabel,
-    QGroupBox,
 )
 
 
@@ -19,44 +18,59 @@ class SettingsDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumSize(400, 500)
-        self.resize(450, 600)
+        self.setMinimumSize(450, 550)
+        self.resize(500, 600)
 
-        layout = QVBoxLayout(self)
-        self.setLayout(layout)
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(15, 15, 15, 15)
+        main_layout.setSpacing(10)
 
-        # Ignore patterns group
-        ignore_group = QGroupBox("Ignored Files and Directories")
-        ignore_layout = QVBoxLayout(ignore_group)
-        ignore_layout.addWidget(
-            QLabel("Ignored names (one per line, supports folder names):")
+        # --- Ignore patterns section ---
+        ignore_title = QLabel("Ignored Files & Directories")
+        ignore_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        main_layout.addWidget(ignore_title)
+
+        ignore_desc = QLabel(
+            "Enter one name per line. Any file or directory with a matching name will be excluded from the file tree."
         )
+        ignore_desc.setWordWrap(True)
+        ignore_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        main_layout.addWidget(ignore_desc)
+
         self.ignore_text_edit = QTextEdit()
         self.ignore_text_edit.setPlainText("\n".join(sorted(initial_ignore_list)))
         self.ignore_text_edit.setAcceptRichText(False)
-        ignore_layout.addWidget(self.ignore_text_edit)
-        layout.addWidget(ignore_group)
+        main_layout.addWidget(self.ignore_text_edit, 1)  # stretch factor = 1
 
-        # Source file extensions group
-        extensions_group = QGroupBox("Source File Extensions")
-        extensions_layout = QVBoxLayout(extensions_group)
-        extensions_layout.addWidget(
-            QLabel("Recognized source file extensions/names (one per line):")
+        # Spacer between sections
+        main_layout.addSpacing(15)
+
+        # --- Source file extensions section ---
+        extensions_title = QLabel("Source File Extensions")
+        extensions_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        main_layout.addWidget(extensions_title)
+
+        extensions_desc = QLabel(
+            "Enter one extension (e.g., `.py`) or full filename (e.g., `Dockerfile`) per line. These files will have their tokens counted and will be available for inclusion in the prompt."
         )
+        extensions_desc.setWordWrap(True)
+        extensions_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        main_layout.addWidget(extensions_desc)
+
         self.extensions_text_edit = QTextEdit()
         self.extensions_text_edit.setPlainText(
             "\n".join(sorted(initial_extensions_list))
         )
         self.extensions_text_edit.setAcceptRichText(False)
-        extensions_layout.addWidget(self.extensions_text_edit)
-        layout.addWidget(extensions_group)
+        main_layout.addWidget(self.extensions_text_edit, 1)  # stretch factor = 1
 
+        # --- Buttons ---
         button_box = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self
         )
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
-        layout.addWidget(button_box)
+        main_layout.addWidget(button_box)
 
     def get_settings(self) -> Tuple[Set[str], Set[str]]:
         """Processes the input and returns it as a tuple of sets."""

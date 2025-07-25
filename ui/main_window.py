@@ -115,7 +115,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(top_button_layout)
 
         self.current_dir_label = QLabel("No directory selected.")
-        self.current_dir_label.setStyleSheet("font-size: 9pt; color: #666;")
+        self.current_dir_label.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
         self.current_dir_label.setWordWrap(True)
         layout.addWidget(self.current_dir_label)
 
@@ -223,9 +223,8 @@ class MainWindow(QMainWindow):
         self.copy_system_prompt_button = QPushButton("Copy System Prompt Only")
         self.copy_tree_button = QPushButton("Copy File Tree Only")
         self.generate_button = QPushButton("Generate & Copy Full Prompt")
-        self.generate_button.setStyleSheet(
-            "font-weight: bold; background-color: #357ca5; color: white;"
-        )
+        self.generate_button.setObjectName("generate_button")
+
         action_buttons_layout.addWidget(self.apply_patch_button)
         action_buttons_layout.addWidget(self.copy_system_prompt_button)
         action_buttons_layout.addWidget(self.copy_tree_button)
@@ -269,7 +268,9 @@ class MainWindow(QMainWindow):
         except ValueError:
             pass
         style = (
-            "color: #D32F2F; font-weight: bold;" if is_over_limit else "color: #388E3C;"
+            "color: #E57373; font-weight: bold;"
+            if is_over_limit
+            else "color: #81C784;"
         )
         self.total_tokens_label.setStyleSheet(style)
         self.total_tokens_label.setText(f"Estimated Tokens: {total_tokens:,}")
@@ -296,18 +297,26 @@ class MainWindow(QMainWindow):
     def populate_system_prompts(self, items: List[str]):
         self.system_prompt_combobox.blockSignals(True)
         try:
-            current_text = self.system_prompt_combobox.currentText()
+            current_full_prompt = self.system_prompt_combobox.currentData()
+
             self.system_prompt_combobox.clear()
             self.system_prompt_combobox.addItem("Load a saved system prompt...")
             self.system_prompt_combobox.model().item(0).setEnabled(False)
 
-            for text in items:
-                self.system_prompt_combobox.addItem(text)
+            for full_prompt in items:
+                # Use first line for display, truncate if too long
+                first_line = full_prompt.strip().split("\n", 1)[0]
+                display_text = (
+                    first_line[:75] + "..." if len(first_line) > 75 else first_line
+                )
+                self.system_prompt_combobox.addItem(display_text, full_prompt)
 
             # Restore selection if it still exists
-            idx = self.system_prompt_combobox.findText(current_text)
-            self.system_prompt_combobox.setCurrentIndex(idx if idx != -1 else 0)
-
+            if current_full_prompt:
+                idx = self.system_prompt_combobox.findData(current_full_prompt)
+                self.system_prompt_combobox.setCurrentIndex(idx if idx != -1 else 0)
+            else:
+                self.system_prompt_combobox.setCurrentIndex(0)
         finally:
             self.system_prompt_combobox.blockSignals(False)
 
@@ -315,7 +324,8 @@ class MainWindow(QMainWindow):
         # Return None if placeholder is selected
         if self.system_prompt_combobox.currentIndex() <= 0:
             return None
-        return self.system_prompt_combobox.currentText()
+        # Return the full prompt text from the item data
+        return self.system_prompt_combobox.currentData()
 
     def get_selected_history_data(self) -> Any:
         # Return None if placeholder is selected

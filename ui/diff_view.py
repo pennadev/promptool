@@ -14,8 +14,8 @@ class DiffView(QWidget):
         # Configuration
         font = QFont("monospace")
         font.setPointSize(10)
-        self.diff_delete_bg = QColor("#fde7e9")
-        self.diff_insert_bg = QColor("#ddf4e4")
+        self.diff_delete_bg = QColor("#642021")
+        self.diff_insert_bg = QColor("#2d502d")
 
         # Widgets
         self.old_text_edit = self._create_text_edit(font)
