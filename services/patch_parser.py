@@ -8,73 +8,89 @@ from constants import PATCH_ACTION_DELETE
 
 def parse(patch_text: str, root_path: str) -> List[FilePatch]:
     """
-    Parses a raw patch string into a list of FilePatch objects.
-    This version is designed to handle multiple file blocks robustly.
-
-    Args:
-        patch_text: The raw string containing the patch from the LLM.
-        root_path: The absolute path to the project's root directory.
-
-    Returns:
-        A list of FilePatch objects representing the changes.
-
-    Raises:
-        ValueError: If the patch text is malformed or contains no file blocks.
+    Parses a raw patch string from an LLM into a list of FilePatch objects.
+    It expects the custom markdown block format (with '###' headers).
     """
+    # Normalize newlines and strip leading/trailing whitespace from the whole text block
+    patch_text = patch_text.strip().replace("\r\n", "\n")
+    if not patch_text:
+        return []
+
+    if not patch_text.startswith("###"):
+        raise ValueError(
+            "Invalid patch format. The response must start with a '###' file header."
+        )
+
+    # --- It is our markdown format, so parse blocks ---
     patches: List[FilePatch] = []
-
-    # Split the entire text into blocks, where each block should start with "###"
-    # The lookahead `(?=...)` ensures the delimiter "### " is part of the next block.
-    file_blocks = re.split(r"(?=^###\s)", patch_text.strip(), flags=re.MULTILINE)
-
-    # Regex to parse a single file block.
-    # `path` is non-greedy. `content` is greedy to correctly handle ``` in code.
+    file_blocks = re.split(r"(?=^###\s)", patch_text, flags=re.MULTILINE)
     block_pattern = re.compile(
-        # The (?:[^\n]*)? handles an optional language tag.
-        r"^###\s*(?P<path>.+?)\s*\n```(?:[^\n]*)?\n(?P<content>.*)```\s*$",
+        r"^###\s*(?P<path>.+?)\s*\n```(?P<lang>[^\n]*)?\n(?P<content>.*)```\s*$",
         re.DOTALL,
     )
 
+    abs_root_path = os.path.realpath(root_path)
     found_any_blocks = False
     for block in file_blocks:
         block = block.strip()
         if not block:
             continue
-
         match = block_pattern.match(block)
         if not match:
-            # This skips any text that doesn't match the file block format,
-            # such as a preamble before the first ### block.
             continue
 
         found_any_blocks = True
         raw_path = match.group("path").strip()
-        new_content_raw = match.group("content")
-
+        # The language in the markdown block is ignored, but is good for the LLM.
+        content = match.group("content")
         relative_path = os.path.normpath(raw_path)
+
+        # --- Security check for path traversal ---
         full_path = os.path.join(root_path, relative_path)
 
-        action: FileAction
-        old_content: str | None = None
-        new_content: str | None = new_content_raw
+        # 1. Normalize with abspath and check for ".." traversal.
+        abs_full_path = os.path.abspath(full_path)
+        if not abs_full_path.startswith(os.path.abspath(root_path)):
+            raise ValueError(
+                f"Path traversal detected: '{raw_path}' resolves outside the project root via '..'."
+            )
 
-        try:
-            if os.path.exists(full_path) and not os.path.isdir(full_path):
+        # 2. Check for symlink traversal by resolving the deepest existing path component.
+        path_to_check = abs_full_path
+        # Walk up the path until we find a component that exists.
+        while not os.path.exists(path_to_check) and path_to_check != os.path.dirname(
+            path_to_check
+        ):
+            path_to_check = os.path.dirname(path_to_check)
+
+        if os.path.exists(path_to_check):
+            real_path_to_check = os.path.realpath(path_to_check)
+            if not real_path_to_check.startswith(abs_root_path):
+                raise ValueError(
+                    f"Path traversal detected: '{raw_path}' resolves outside the project root via symbolic links."
+                )
+        # --- End security check ---
+
+        # Handle full content and DELETE action here
+        old_content: str | None = None
+        if os.path.exists(full_path) and not os.path.isdir(full_path):
+            try:
                 with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
                     old_content = f.read()
-        except IOError:
-            old_content = None
+            except IOError:
+                old_content = None
 
-        if new_content_raw.strip() == PATCH_ACTION_DELETE:
+        action: FileAction
+        new_content: str | None
+
+        if content.strip() == PATCH_ACTION_DELETE:
             action = FileAction.DELETE
             new_content = None
             if old_content is None:
-                # Deleting a non-existent file is a no-op, so we skip it.
-                continue
-        elif old_content is not None:
-            action = FileAction.MODIFY
-        else:
-            action = FileAction.CREATE
+                continue  # No-op
+        else:  # Full file content
+            new_content = content
+            action = FileAction.MODIFY if old_content is not None else FileAction.CREATE
 
         patches.append(
             FilePatch(
@@ -85,7 +101,7 @@ def parse(patch_text: str, root_path: str) -> List[FilePatch]:
             )
         )
 
-    if not found_any_blocks and patch_text.strip():
-        raise ValueError("Invalid patch format. No file modification blocks found.")
+    if not found_any_blocks:
+        raise ValueError("Input starts with '###' but no valid blocks were found.")
 
     return patches

@@ -48,7 +48,7 @@ def generate_prompt_string(
     prompt_parts = []
 
     if include_tree and len(tree_string.splitlines()) > 1:
-        # For tree structure, a text code block is good for visibility
+
         prompt_parts.append(
             f"{{{{{PROMPT_PROJECT_STRUCTURE_TAG}}}}}\n"
             f"```text\n{tree_string}\n```\n"

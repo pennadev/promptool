@@ -27,11 +27,11 @@ from ui.settings_dialog import SettingsDialog
 class MainWindow(QMainWindow):
     """
     The main window (View) of the application, built with PySide6.
-    Responsible for creating widgets and displaying data from a model.
+    Responsible for creating widgets and displaying data.
     Delegates all actions to the controller via signals.
     """
 
-    def __init__(self, controller, model):
+    def __init__(self, controller):
         super().__init__()
         self.controller = controller
 
@@ -43,6 +43,10 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central_widget)
         main_layout = QHBoxLayout(central_widget)
 
+        # Status Bar for notifications and token count
+        self.total_tokens_label = QLabel("Estimated Tokens: 0")
+        self.statusBar().addPermanentWidget(self.total_tokens_label)
+
         splitter = QSplitter(Qt.Horizontal)
         main_layout.addWidget(splitter)
 
@@ -53,45 +57,7 @@ class MainWindow(QMainWindow):
         splitter.addWidget(right_pane)
         splitter.setSizes([400, 800])
 
-        self.token_limit_input.textChanged.connect(
-            lambda: self.controller.update_total_token_count()
-        )
-        self.tree.setModel(model)
-
-        # Connect signals to controller slots
-        self.select_dir_button.clicked.connect(self.controller.prompt_for_directory)
-        self.refresh_button.clicked.connect(self.controller.refresh_tree)
-        self.settings_button.clicked.connect(self.controller.open_settings)
-        self.filter_input.textChanged.connect(self.controller.on_filter_changed)
-        self.check_visible_button.clicked.connect(
-            lambda: self.controller.toggle_visible_items(True)
-        )
-        self.uncheck_visible_button.clicked.connect(
-            lambda: self.controller.toggle_visible_items(False)
-        )
-        self.history_combobox.currentIndexChanged.connect(
-            self.controller.on_history_select
-        )
-        self.delete_history_button.clicked.connect(self.controller.delete_history_entry)
-
-        # System Prompt connections
-        self.system_prompt_combobox.currentIndexChanged.connect(
-            self.controller.on_system_prompt_select
-        )
-        self.save_system_prompt_button.clicked.connect(
-            self.controller.save_system_prompt
-        )
-        self.delete_system_prompt_button.clicked.connect(
-            self.controller.delete_system_prompt
-        )
-
-        # Action button connections
-        self.apply_patch_button.clicked.connect(self.controller.on_apply_patch_clicked)
-        self.copy_system_prompt_button.clicked.connect(
-            self.controller.copy_system_prompt
-        )
-        self.copy_tree_button.clicked.connect(self.controller.copy_file_tree)
-        self.generate_button.clicked.connect(self.controller.generate_and_copy)
+        # The AppController is now responsible for connecting signals to slots.
 
     def closeEvent(self, event):
         """Handle the window close event."""
@@ -150,27 +116,22 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(pane)
         layout.setSpacing(10)
 
-        self._create_token_section(layout)
         self._create_history_section(layout)
-        self._create_system_prompt_section(layout)
-        self._create_instructions_section(layout)
+
+        # Splitter for the main content areas (System Prompt and Instructions)
+        content_splitter = QSplitter(Qt.Vertical)
+        layout.addWidget(content_splitter, 1)  # Add with stretch
+
+        system_prompt_widget = self._create_system_prompt_widget()
+        instructions_widget = self._create_instructions_widget()
+
+        content_splitter.addWidget(system_prompt_widget)
+        content_splitter.addWidget(instructions_widget)
+        content_splitter.setSizes([200, 400])  # Initial size ratio
+
         self._create_actions_section(layout)
 
         return pane
-
-    def _create_token_section(self, layout: QVBoxLayout):
-        token_layout = QHBoxLayout()
-        self.total_tokens_label = QLabel("Estimated Tokens: 0")
-        token_layout.addWidget(self.total_tokens_label)
-        token_layout.addStretch()
-        token_layout.addWidget(QLabel("Warn >"))
-        self.token_limit_input = QLineEdit("32000")
-        self.token_limit_input.setValidator(
-            QRegularExpressionValidator(QRegularExpression("[0-9]+"))
-        )
-        self.token_limit_input.setMaximumWidth(80)
-        token_layout.addWidget(self.token_limit_input)
-        layout.addLayout(token_layout)
 
     def _create_history_section(self, layout: QVBoxLayout):
         history_layout = QHBoxLayout()
@@ -183,7 +144,12 @@ class MainWindow(QMainWindow):
         history_layout.addWidget(self.delete_history_button)
         layout.addLayout(history_layout)
 
-    def _create_system_prompt_section(self, layout: QVBoxLayout):
+    def _create_system_prompt_widget(self) -> QWidget:
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+
         layout.addWidget(QLabel("System Prompt:"))
 
         system_prompt_actions_layout = QHBoxLayout()
@@ -201,17 +167,25 @@ class MainWindow(QMainWindow):
         self.system_prompt_text.setPlaceholderText(
             "e.g., You are a helpful AI assistant specializing in Python."
         )
-        self.system_prompt_text.setMaximumHeight(80)
         layout.addWidget(self.system_prompt_text)
 
-    def _create_instructions_section(self, layout: QVBoxLayout):
+        return widget
+
+    def _create_instructions_widget(self) -> QWidget:
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+
         layout.addWidget(QLabel("LLM Instructions (User Query):"))
         self.instructions_text = QTextEdit()
         self.instructions_text.setAcceptRichText(False)
         self.instructions_text.setPlaceholderText(
             "e.g., Analyze the provided code for potential bugs."
         )
-        layout.addWidget(self.instructions_text, 1)
+        layout.addWidget(self.instructions_text)
+
+        return widget
 
     def _create_actions_section(self, layout: QVBoxLayout):
         self.include_tree_var = QCheckBox("Include file tree structure in prompt")
@@ -219,17 +193,24 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.include_tree_var)
 
         action_buttons_layout = QHBoxLayout()
-        self.apply_patch_button = QPushButton("Apply Patch...")
-        self.copy_system_prompt_button = QPushButton("Copy System Prompt Only")
-        self.copy_tree_button = QPushButton("Copy File Tree Only")
-        self.generate_button = QPushButton("Generate & Copy Full Prompt")
+
+        # Secondary actions
+        self.copy_system_prompt_button = QPushButton("Copy System Prompt")
+        self.copy_tree_button = QPushButton("Copy File Tree")
+
+        # Primary actions
+        self.apply_patch_button = QPushButton("Apply Patch")
+        self.apply_patch_button.setObjectName("apply_button")
+        self.generate_button = QPushButton("Generate Prompt")
         self.generate_button.setObjectName("generate_button")
 
-        action_buttons_layout.addWidget(self.apply_patch_button)
+        # Layout: secondary on left, primary on right
         action_buttons_layout.addWidget(self.copy_system_prompt_button)
         action_buttons_layout.addWidget(self.copy_tree_button)
         action_buttons_layout.addStretch()
+        action_buttons_layout.addWidget(self.apply_patch_button)
         action_buttons_layout.addWidget(self.generate_button)
+
         layout.addLayout(action_buttons_layout)
 
     # --- Public API for Controller ---
@@ -259,14 +240,8 @@ class MainWindow(QMainWindow):
     def is_include_tree_checked(self) -> bool:
         return self.include_tree_var.isChecked()
 
-    def update_token_label(self, total_tokens: int):
-        is_over_limit = False
-        try:
-            limit = int(self.token_limit_input.text())
-            if total_tokens > limit:
-                is_over_limit = True
-        except ValueError:
-            pass
+    def update_token_label(self, total_tokens: int, limit: int):
+        is_over_limit = total_tokens > limit
         style = (
             "color: #E57373; font-weight: bold;"
             if is_over_limit
@@ -342,22 +317,21 @@ class MainWindow(QMainWindow):
     def get_history_item_text(self, index: int) -> str:
         return self.history_combobox.itemText(index)
 
-    def show_message(self, icon, title, message):
+    def show_info(self, title: str, message: str):
+        self.statusBar().setStyleSheet("color: #d4d4d4;")
+        self.statusBar().showMessage(message, 5000)
+
+    def show_warning(self, title: str, message: str):
+        self.statusBar().setStyleSheet("color: #E57373;")
+        self.statusBar().showMessage(message, 5000)
+
+    def show_error(self, title, message):
         msg_box = QMessageBox(self)
-        msg_box.setIcon(icon)
+        msg_box.setIcon(QMessageBox.Critical)
         msg_box.setText(message)
         msg_box.setWindowTitle(title)
         msg_box.setStandardButtons(QMessageBox.Ok)
         msg_box.exec()
-
-    def show_info(self, title, message):
-        self.show_message(QMessageBox.Information, title, message)
-
-    def show_warning(self, title, message):
-        self.show_message(QMessageBox.Warning, title, message)
-
-    def show_error(self, title, message):
-        self.show_message(QMessageBox.Critical, title, message)
 
     def ask_yes_no(self, title, message) -> bool:
         reply = QMessageBox.question(
@@ -369,6 +343,6 @@ class MainWindow(QMainWindow):
         return QFileDialog.getExistingDirectory(self, "Select Directory", initial_dir)
 
     def show_settings_dialog(
-        self, ignores: List[str], extensions: List[str]
-    ) -> Optional[Tuple[Set[str], Set[str]]]:
-        return SettingsDialog.run(self, ignores, extensions)
+        self, ignores: List[str], extensions: List[str], token_limit: int
+    ) -> Optional[Tuple[Set[str], Set[str], int]]:
+        return SettingsDialog.run(self, ignores, extensions, token_limit)

@@ -1,25 +1,33 @@
 from typing import Optional, Tuple, List, Set
+
+from PySide6.QtCore import QRegularExpression
+from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
     QTextEdit,
     QDialogButtonBox,
     QLabel,
+    QLineEdit,
 )
 
 
 class SettingsDialog(QDialog):
     """
-    A dialog for editing ignored patterns and recognized source file extensions.
+    A dialog for editing app settings.
     """
 
     def __init__(
-        self, parent, initial_ignore_list: List[str], initial_extensions_list: List[str]
+        self,
+        parent,
+        initial_ignore_list: List[str],
+        initial_extensions_list: List[str],
+        initial_token_limit: int,
     ):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumSize(450, 550)
-        self.resize(500, 600)
+        self.setMinimumSize(450, 600)
+        self.resize(500, 650)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(15, 15, 15, 15)
@@ -42,7 +50,6 @@ class SettingsDialog(QDialog):
         self.ignore_text_edit.setAcceptRichText(False)
         main_layout.addWidget(self.ignore_text_edit, 1)  # stretch factor = 1
 
-        # Spacer between sections
         main_layout.addSpacing(15)
 
         # --- Source file extensions section ---
@@ -64,6 +71,29 @@ class SettingsDialog(QDialog):
         self.extensions_text_edit.setAcceptRichText(False)
         main_layout.addWidget(self.extensions_text_edit, 1)  # stretch factor = 1
 
+        main_layout.addSpacing(15)
+
+        # --- Token Warning Limit section ---
+        token_title = QLabel("Token Count Warning Threshold")
+        token_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        main_layout.addWidget(token_title)
+
+        token_desc = QLabel(
+            "Set a token count. If the estimated tokens for the selected files exceed this number, the token count display will turn red as a warning."
+        )
+        token_desc.setWordWrap(True)
+        token_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        main_layout.addWidget(token_desc)
+
+        self.token_limit_input = QLineEdit(str(initial_token_limit))
+        self.token_limit_input.setValidator(
+            QRegularExpressionValidator(QRegularExpression("[0-9]+"))
+        )
+        self.token_limit_input.setMaximumWidth(120)
+        main_layout.addWidget(self.token_limit_input)
+
+        main_layout.addStretch(0)
+
         # --- Buttons ---
         button_box = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self
@@ -72,25 +102,36 @@ class SettingsDialog(QDialog):
         button_box.rejected.connect(self.reject)
         main_layout.addWidget(button_box)
 
-    def get_settings(self) -> Tuple[Set[str], Set[str]]:
-        """Processes the input and returns it as a tuple of sets."""
+    def get_settings(self) -> Tuple[Set[str], Set[str], int]:
+        """Processes the input and returns it as a tuple of sets and int."""
         ignore_list_raw = self.ignore_text_edit.toPlainText().split("\n")
         ignore_set = {item.strip() for item in ignore_list_raw if item.strip()}
 
         extensions_list_raw = self.extensions_text_edit.toPlainText().split("\n")
         extensions_set = {item.strip() for item in extensions_list_raw if item.strip()}
 
-        return ignore_set, extensions_set
+        token_limit_text = self.token_limit_input.text()
+        try:
+            token_limit = int(token_limit_text)
+        except (ValueError, TypeError):
+            token_limit = 32000  # A reasonable default
+
+        return ignore_set, extensions_set, token_limit
 
     @staticmethod
     def run(
-        parent, initial_ignore_list: List[str], initial_extensions_list: List[str]
-    ) -> Optional[Tuple[Set[str], Set[str]]]:
+        parent,
+        initial_ignore_list: List[str],
+        initial_extensions_list: List[str],
+        initial_token_limit: int,
+    ) -> Optional[Tuple[Set[str], Set[str], int]]:
         """
         Creates, runs the dialog, and returns the result.
-        Returns a tuple of (ignore_set, extensions_set) on success, None on cancellation.
+        Returns a tuple of (ignore_set, extensions_set, token_limit) on success, None on cancellation.
         """
-        dialog = SettingsDialog(parent, initial_ignore_list, initial_extensions_list)
+        dialog = SettingsDialog(
+            parent, initial_ignore_list, initial_extensions_list, initial_token_limit
+        )
         if dialog.exec() == QDialog.Accepted:
             return dialog.get_settings()
         return None

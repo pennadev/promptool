@@ -10,6 +10,7 @@ from constants import (
     DEFAULT_IGNORE_DIRS,
     DEFAULT_SOURCE_FILE_EXTENSIONS,
     DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_TOKEN_WARNING_LIMIT,
 )
 
 
@@ -28,7 +29,7 @@ class StateManager:
             if os.path.exists(self.settings_path):
                 with open(self.settings_path, "r", encoding="utf-8") as f:
                     state = json.load(f)
-                    # Ensure essential keys are present for backward compatibility
+
                     state.setdefault("prompt_history", [])
                     state.setdefault("ignore_patterns", list(DEFAULT_IGNORE_DIRS))
                     state.setdefault(
@@ -36,11 +37,13 @@ class StateManager:
                     )
                     state.setdefault("system_prompts", [])
                     state.setdefault("last_system_prompt", DEFAULT_SYSTEM_PROMPT)
+                    state.setdefault(
+                        "token_warning_limit", DEFAULT_TOKEN_WARNING_LIMIT
+                    )
                     return state
         except (IOError, json.JSONDecodeError) as e:
             print(f"Could not load settings file: {e}. Using default settings.")
 
-        # Return a default state if loading fails or file doesn't exist
         return {
             "last_directory": None,
             "last_prompt": "Analyze the provided code files...",
@@ -50,6 +53,7 @@ class StateManager:
             "system_prompts": [],
             "ignore_patterns": list(DEFAULT_IGNORE_DIRS),
             "source_file_extensions": list(DEFAULT_SOURCE_FILE_EXTENSIONS),
+            "token_warning_limit": DEFAULT_TOKEN_WARNING_LIMIT,
         }
 
     def save(self):
@@ -80,8 +84,6 @@ class StateManager:
         else:
             self.state[key] = value
 
-    # --- History Management ---
-
     def add_to_history(
         self,
         root_path: str,
@@ -100,7 +102,6 @@ class StateManager:
             "checked_paths": checked_paths,
         }
 
-        # Avoid adding duplicate consecutive entries
         if history:
             last = history[-1]
             if (
@@ -110,11 +111,11 @@ class StateManager:
                 and set(last.get("checked_paths", []))
                 == set(new_entry["checked_paths"])
             ):
-                return False  # No change, history not updated
+                return False
 
         history.append(new_entry)
         self.set("prompt_history", history[-MAX_HISTORY_ENTRIES:])
-        return True  # History was updated
+        return True
 
     def delete_from_history(self, index: int) -> bool:
         """Deletes a history entry by its index."""
@@ -125,8 +126,6 @@ class StateManager:
             return True
         return False
 
-    # --- System Prompt Management ---
-
     def get_system_prompts(self) -> List[str]:
         """Returns the list of saved system prompts."""
         return self.get("system_prompts", [])
@@ -136,7 +135,7 @@ class StateManager:
         prompts = self.get_system_prompts()
         if prompt_text and prompt_text not in prompts:
             prompts.append(prompt_text)
-            # Keep it sorted and capped
+
             self.set("system_prompts", sorted(prompts)[-MAX_SYSTEM_PROMPTS:])
             return True
         return False

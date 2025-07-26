@@ -1,20 +1,22 @@
 import os
 from datetime import datetime
-from typing import List, Dict, Any, Set, Tuple
+from typing import List, Dict, Any, Set, Tuple, Optional
 
-from PySide6.QtCore import Qt, QSortFilterProxyModel
-from PySide6.QtGui import QStandardItemModel, QStandardItem
-import pyperclip
+from PySide6.QtCore import Qt, Slot
+from PySide6.QtGui import QGuiApplication
 
 from constants import (
     DEFAULT_IGNORE_DIRS,
     DEFAULT_SOURCE_FILE_EXTENSIONS,
     DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_TOKEN_WARNING_LIMIT,
 )
+from controllers.tree_controller import TreeController
 from services.state_manager import StateManager
-from services.file_service import FileService, FileItem
+from services.file_service import FileService
 from services import prompt_service
-from services.patch_models import FilePatch, FileAction
+from services.patch_models import FilePatch
+from services.patch_parser import parse
 from ui.main_window import MainWindow
 from ui.apply_patch_dialog import ApplyPatchDialog
 
@@ -22,35 +24,52 @@ from ui.apply_patch_dialog import ApplyPatchDialog
 class AppController:
     """
     The main controller for the LLM Prompt Builder application.
-    It connects the UI (View) with the business logic (Services).
+    It orchestrates the UI, state, services, and sub-controllers.
     """
 
     def __init__(self):
         self.state_manager = StateManager()
         self.file_service = FileService()
-
-        # Application state
         self.root_path = ""
-        self.file_metadata: Dict[str, FileItem] = {}
         self.source_file_extensions: Set[str] = set()
-        self.item_map: Dict[str, QStandardItem] = {}  # Map path to model item
 
-        # Qt Model/View setup
-        self.tree_model = QStandardItemModel()
-        self.tree_model.setHorizontalHeaderLabels(["File / Folder", "Tokens"])
+        self.view = MainWindow(self)
+        self.tree_controller = TreeController(self.view.tree)
 
-        self.tree_model.itemChanged.connect(self.on_item_changed)
-
-        self.filter_proxy_model = QSortFilterProxyModel()
-        self.filter_proxy_model.setSourceModel(self.tree_model)
-        self.filter_proxy_model.setFilterCaseSensitivity(Qt.CaseInsensitive)
-        self.filter_proxy_model.setFilterKeyColumn(0)
-        self.filter_proxy_model.setRecursiveFilteringEnabled(True)
-
-        self._is_updating_model = False  # Flag to prevent recursive signals
-
-        self.view = MainWindow(self, self.filter_proxy_model)
+        self._connect_signals()
         self._load_initial_state()
+
+    def _connect_signals(self):
+        """Connects signals from UI and controllers to slots."""
+        # Tree controller -> App controller
+        self.tree_controller.token_count_changed.connect(self.on_token_count_changed)
+
+        # UI -> App controller (for app logic)
+        self.view.select_dir_button.clicked.connect(self.prompt_for_directory)
+        self.view.refresh_button.clicked.connect(self.refresh_tree)
+        self.view.settings_button.clicked.connect(self.open_settings)
+        self.view.history_combobox.currentIndexChanged.connect(self.on_history_select)
+        self.view.delete_history_button.clicked.connect(self.delete_history_entry)
+        self.view.system_prompt_combobox.currentIndexChanged.connect(
+            self.on_system_prompt_select
+        )
+        self.view.save_system_prompt_button.clicked.connect(self.save_system_prompt)
+        self.view.delete_system_prompt_button.clicked.connect(self.delete_system_prompt)
+        self.view.apply_patch_button.clicked.connect(self.on_apply_patch_clicked)
+        self.view.copy_system_prompt_button.clicked.connect(self.copy_system_prompt)
+        self.view.copy_tree_button.clicked.connect(self.copy_file_tree)
+        self.view.generate_button.clicked.connect(self.generate_and_copy)
+
+        # UI -> Tree controller (for tree logic)
+        self.view.filter_input.textChanged.connect(
+            self.tree_controller.on_filter_changed
+        )
+        self.view.check_visible_button.clicked.connect(
+            lambda: self.tree_controller.toggle_visible_items(True)
+        )
+        self.view.uncheck_visible_button.clicked.connect(
+            lambda: self.tree_controller.toggle_visible_items(False)
+        )
 
     def run(self):
         """Starts the main application loop by showing the main window."""
@@ -75,11 +94,10 @@ class AppController:
 
         last_dir = self.state_manager.get("last_directory")
         if last_dir and os.path.isdir(last_dir):
-            self.open_directory(last_dir, from_startup=True)
+            checked_paths = self.state_manager.get("checked_paths", [])
+            self.open_directory(last_dir, restore_checked_paths=checked_paths)
         else:
             self.view.set_current_directory_display("No directory selected.")
-
-    # --- UI Event Handlers ---
 
     def on_closing(self):
         """Handles the window close event, saving the current state."""
@@ -88,7 +106,7 @@ class AppController:
             self.state_manager.set("last_directory", self.root_path)
             self.state_manager.set("last_prompt", self.view.get_instructions())
             self.state_manager.set(
-                "checked_paths", self._get_checked_paths_for_history()
+                "checked_paths", self.tree_controller.get_checked_paths_for_history()
             )
         self.state_manager.save()
 
@@ -107,10 +125,9 @@ class AppController:
         """Refreshes the file tree, preserving current selections."""
         if not self.root_path:
             return
-        # Save current selections before refreshing
-        checked_paths = self._get_checked_paths_for_history()
-        self.state_manager.set("checked_paths", checked_paths)
-        self.open_directory(self.root_path)
+
+        checked_paths = self.tree_controller.get_checked_paths_for_history()
+        self.open_directory(self.root_path, restore_checked_paths=checked_paths)
 
     def open_settings(self):
         """Opens the settings dialog and refreshes if changes were made."""
@@ -118,81 +135,39 @@ class AppController:
         extensions_set = self.state_manager.get(
             "source_file_extensions", DEFAULT_SOURCE_FILE_EXTENSIONS
         )
+        token_limit = self.state_manager.get(
+            "token_warning_limit", DEFAULT_TOKEN_WARNING_LIMIT
+        )
 
         result = self.view.show_settings_dialog(
-            sorted(list(ignore_set)), sorted(list(extensions_set))
+            sorted(list(ignore_set)), sorted(list(extensions_set)), token_limit
         )
 
         if result is not None:
-            new_ignores, new_extensions = result
+            new_ignores, new_extensions, new_token_limit = result
             self.state_manager.set("ignore_patterns", new_ignores)
             self.state_manager.set("source_file_extensions", new_extensions)
+            self.state_manager.set("token_warning_limit", new_token_limit)
             self.source_file_extensions = new_extensions
             self.state_manager.save()
             self.refresh_tree()
 
-    def on_item_changed(self, item: QStandardItem):
-        """Handles checkbox clicks, propagating state to children and parents."""
-        if self._is_updating_model:
-            return
-
-        self._is_updating_model = True
-        try:
-            state = item.checkState()
-            # Propagate change to all children
-            self._set_check_state_recursive(item, state)
-            # Update parent states up the hierarchy
-            self._update_parent_check_state(item)
-        finally:
-            self._is_updating_model = False
-
-        self.update_total_token_count()
-
-    def on_filter_changed(self, text: str):
-        """Filters the tree view based on the user's query."""
-        self.filter_proxy_model.setFilterFixedString(text)
-
-    def toggle_visible_items(self, should_check: bool):
-        """Checks or unchecks all currently visible items in the tree."""
-        if not self.root_path:
-            return
-
-        state = Qt.Checked if should_check else Qt.Unchecked
-        proxy_model = self.filter_proxy_model
-        source_model = self.tree_model
-
-        self._is_updating_model = True
-        try:
-            # Iterate through visible items and apply the state change
-            for row in range(proxy_model.rowCount()):
-                proxy_index = proxy_model.index(row, 0)
-                source_index = proxy_model.mapToSource(proxy_index)
-                item = source_model.itemFromIndex(source_index)
-                if item and item.isCheckable():
-                    item.setCheckState(state)
-                    self._set_check_state_recursive(item, state)
-
-            # After batch update, resync all parent states
-            for row in range(proxy_model.rowCount()):
-                proxy_index = proxy_model.index(row, 0)
-                source_index = proxy_model.mapToSource(proxy_index)
-                item = source_model.itemFromIndex(source_index)
-                if item:
-                    self._update_parent_check_state(item)
-
-        finally:
-            self._is_updating_model = False
-
-        self.update_total_token_count()
+    @Slot(int)
+    def on_token_count_changed(self, total_tokens: int):
+        """Updates the token count label in the status bar."""
+        limit = self.state_manager.get(
+            "token_warning_limit", DEFAULT_TOKEN_WARNING_LIMIT
+        )
+        self.view.update_token_label(total_tokens, limit)
 
     def generate_and_copy(self):
         """Generates the final prompt string and copies it to the clipboard."""
         user_query = self.view.get_instructions().strip()
-        checked_files = self._get_checked_files()
+        checked_files = self.tree_controller.get_checked_files()
         include_tree = self.view.is_include_tree_checked()
 
         tree_string = prompt_service.generate_tree_structure_string(
-            self.root_path, self._get_checked_paths_for_tree()
+            self.root_path, self.tree_controller.get_checked_paths_for_tree()
         )
 
         if (
@@ -217,7 +192,7 @@ class AppController:
             include_tree=include_tree,
         )
 
-        pyperclip.copy(final_prompt)
+        QGuiApplication.clipboard().setText(final_prompt)
         self.view.show_info(
             "Success", f"Prompt for {len(checked_files)} files copied to clipboard!"
         )
@@ -228,25 +203,25 @@ class AppController:
         if not system_prompt:
             self.view.show_warning("No Content", "System prompt is empty.")
             return
-        pyperclip.copy(system_prompt)
+        QGuiApplication.clipboard().setText(system_prompt)
         self.view.show_info("Success", "System prompt copied to clipboard!")
 
     def copy_file_tree(self):
         """Generates and copies only the file tree structure."""
         tree_string = prompt_service.generate_tree_structure_string(
-            self.root_path, self._get_checked_paths_for_tree()
+            self.root_path, self.tree_controller.get_checked_paths_for_tree()
         )
         if not tree_string.strip() or len(tree_string.splitlines()) <= 1:
             self.view.show_warning(
                 "No Selection", "Please select files/folders to include in the tree."
             )
             return
-        pyperclip.copy(tree_string)
+        QGuiApplication.clipboard().setText(tree_string)
         self.view.show_info("Success", "File tree structure copied to clipboard!")
 
     def on_history_select(self, index: int):
         """Loads a state from the selected history entry."""
-        if index <= 0:  # Also catches the placeholder at index 0
+        if index <= 0:
             return
 
         history_data = self.view.get_selected_history_data()
@@ -264,15 +239,12 @@ class AppController:
         )
 
         new_root_path = entry.get("root_path")
+        checked_paths = entry.get("checked_paths", [])
         if new_root_path and os.path.isdir(new_root_path):
-            # If directory is different, open it, which will then apply checks
             if self.root_path != new_root_path:
-                self.state_manager.set("checked_paths", entry.get("checked_paths", []))
-                self.open_directory(new_root_path)
-            # If same directory, just apply the checks
+                self.open_directory(new_root_path, restore_checked_paths=checked_paths)
             else:
-                self._apply_checked_paths_to_model(entry.get("checked_paths", []))
-                self.update_total_token_count()
+                self.tree_controller.apply_checked_paths(checked_paths)
         elif new_root_path:
             self.view.show_error(
                 "History Error", f"Directory not found:\n{new_root_path}"
@@ -300,7 +272,7 @@ class AppController:
 
     def on_system_prompt_select(self, index: int):
         """Loads a saved system prompt into the text edit."""
-        if index <= 0:  # Ignore placeholder
+        if index <= 0:
             return
         selected_prompt = self.view.get_selected_system_prompt_text()
         if selected_prompt:
@@ -336,22 +308,51 @@ class AppController:
         ):
             if self.state_manager.delete_system_prompt(selected_prompt):
                 self.state_manager.save()
-                # If the deleted prompt is the one in the text box, clear the box
+
                 if self.view.get_system_prompt().strip() == selected_prompt:
                     self.view.set_system_prompt("")
                 self._populate_system_prompts_dropdown()
                 self.view.show_info("Success", "System prompt deleted.")
 
     def on_apply_patch_clicked(self):
-        """Shows the Apply Patch dialog and orchestrates the patching process."""
-        patches = ApplyPatchDialog.run(self.root_path, self.view)
-        if patches:
-            self._execute_patch(patches)
+        """
+        Reads a patch from the clipboard, parses it, and shows the review dialog.
+        """
+        if not self.root_path:
+            self.view.show_warning("No Project", "Please open a project folder first.")
+            return
 
-    # --- Core Logic ---
+        patch_text = QGuiApplication.clipboard().text()
+        if not patch_text or not patch_text.strip():
+            self.view.show_warning(
+                "Clipboard Empty", "No patch text found in the clipboard."
+            )
+            return
 
-    def open_directory(self, path: str, from_startup: bool = False):
-        """Scans a directory, builds the file model, and populates the UI."""
+        try:
+            patches = parse(patch_text, self.root_path)
+            if not patches:
+                self.view.show_info(
+                    "No Changes Found",
+                    "The patch from the clipboard was parsed, but it resulted in no file changes.",
+                )
+                return
+
+            approved_patches = ApplyPatchDialog.run(patches, self.view)
+            if approved_patches:
+                self._execute_patch(approved_patches)
+
+        except ValueError as e:
+            self.view.show_error(
+                "Patch Parse Error", f"Could not parse patch from clipboard:\n\n{e}"
+            )
+
+    def open_directory(
+        self, path: str, restore_checked_paths: Optional[List[str]] = None
+    ):
+        """
+        Scans a directory and populates the file tree.
+        """
         self.root_path = os.path.abspath(path)
         self.view.set_window_title(
             f"LLM Prompt Builder - {os.path.basename(self.root_path)}"
@@ -359,21 +360,20 @@ class AppController:
         self.view.set_current_directory_display(self._get_display_path(self.root_path))
 
         ignore_patterns = self.state_manager.get("ignore_patterns", DEFAULT_IGNORE_DIRS)
-        self.file_metadata = self.file_service.scan_directory(
+        file_metadata = self.file_service.scan_directory(
             self.root_path, ignore_patterns, self.source_file_extensions
         )
 
-        # On first load, get checked paths from state. Otherwise, it's a new dir.
         checked_paths_to_load = (
-            self.state_manager.get("checked_paths", []) if from_startup else []
+            restore_checked_paths if restore_checked_paths is not None else []
         )
-        if not from_startup:
-            self.state_manager.set("checked_paths", [])  # Clear for new dir
 
-        self._populate_tree_model()
-        self._apply_checked_paths_to_model(checked_paths_to_load)
-        self.update_total_token_count()
-        self.on_filter_changed(self.view.get_filter_text())
+        if restore_checked_paths is None:
+            self.state_manager.set("checked_paths", [])
+
+        self.tree_controller.populate_from_metadata(
+            file_metadata, checked_paths_to_load, self.view.get_filter_text()
+        )
 
     def _execute_patch(self, patches: List[FilePatch]):
         """Orchestrates applying a patch by calling the file service and handling UI feedback."""
@@ -398,110 +398,6 @@ class AppController:
         if abs_path.startswith(home) and os.name != "nt":
             return os.path.join("~", os.path.relpath(abs_path, home))
         return abs_path
-
-    def _populate_tree_model(self):
-        """Populates the QStandardItemModel from the file_metadata structure."""
-        self._is_updating_model = True
-        self.tree_model.removeRows(0, self.tree_model.rowCount())
-        self.item_map.clear()
-        parent_map = {"": self.tree_model.invisibleRootItem()}
-
-        sorted_paths = sorted(
-            self.file_metadata.keys(), key=lambda p: p.replace(os.sep, "/")
-        )
-
-        for rel_path in sorted_paths:
-            meta = self.file_metadata[rel_path]
-            parent_rel_path = os.path.dirname(rel_path)
-            parent_item = (
-                parent_map.get(parent_rel_path)
-                if parent_rel_path != rel_path
-                else parent_map[""]
-            )
-
-            name_item = QStandardItem(meta.name)
-            name_item.setEditable(False)
-            name_item.setCheckable(True)
-            name_item.setData(rel_path, Qt.UserRole)
-
-            token_str = f"{meta.token_count:,}" if meta.token_count > 0 else ""
-            token_item = QStandardItem(token_str)
-            token_item.setEditable(False)
-            token_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-
-            parent_item.appendRow([name_item, token_item])
-            self.item_map[rel_path] = name_item
-            if meta.is_dir:
-                parent_map[rel_path] = name_item
-
-        self._is_updating_model = False
-        self.view.tree.expandToDepth(0)
-
-    def _apply_checked_paths_to_model(self, paths: List[str]):
-        """Sets checkbox states on the model from a list of paths."""
-        self._is_updating_model = True
-        try:
-            # First, uncheck everything
-            root = self.tree_model.invisibleRootItem()
-            for i in range(root.rowCount()):
-                child = root.child(i, 0)
-                child.setCheckState(Qt.Unchecked)
-                self._set_check_state_recursive(child, Qt.Unchecked)
-
-            # Now, check the specified items
-            items_to_update = [self.item_map[p] for p in paths if p in self.item_map]
-            for item in items_to_update:
-                item.setCheckState(Qt.Checked)
-
-            # Finally, update all parent states
-            for item in items_to_update:
-                self._update_parent_check_state(item)
-        finally:
-            self._is_updating_model = False
-
-    def _set_check_state_recursive(
-        self, parent_item: QStandardItem, state: Qt.CheckState
-    ):
-        """Recursively sets the check state for all children of an item."""
-        for row in range(parent_item.rowCount()):
-            child_item = parent_item.child(row, 0)
-            child_item.setCheckState(state)
-            if child_item.hasChildren():
-                self._set_check_state_recursive(child_item, state)
-
-    def _update_parent_check_state(self, item: QStandardItem):
-        """Recursively updates the check state of parent items based on children states."""
-        parent = item.parent()
-        if not parent:
-            return
-
-        checked_count = 0
-        partially_checked_count = 0
-        child_count = parent.rowCount()
-
-        for row in range(child_count):
-            child = parent.child(row, 0)
-            state = child.checkState()
-            if state == Qt.Checked:
-                checked_count += 1
-            elif state == Qt.PartiallyChecked:
-                partially_checked_count += 1
-
-        if checked_count == 0 and partially_checked_count == 0:
-            parent.setCheckState(Qt.Unchecked)
-        elif checked_count == child_count:
-            parent.setCheckState(Qt.Checked)
-        else:
-            parent.setCheckState(Qt.PartiallyChecked)
-
-        self._update_parent_check_state(parent)
-
-    def update_total_token_count(self):
-        """Calculates and updates the total token count of checked files."""
-        total = sum(
-            meta.token_count for path, meta in self._get_checked_files().items()
-        )
-        self.view.update_token_label(total)
 
     def _populate_history_dropdown(self):
         """Prepares history data and tells the view to display it."""
@@ -528,31 +424,6 @@ class AppController:
         prompts = self.state_manager.get_system_prompts()
         self.view.populate_system_prompts(prompts)
 
-    def _get_checked_paths_for_tree(self) -> List[str]:
-        """Gets all paths that should be rendered in the tree structure (checked or partial)."""
-        paths = []
-        for rel_path, item in self.item_map.items():
-            if item.checkState() in (Qt.Checked, Qt.PartiallyChecked):
-                paths.append(rel_path)
-        return sorted(paths)
-
-    def _get_checked_paths_for_history(self) -> List[str]:
-        """Gets all explicitly checked items to save in history."""
-        paths = []
-        for rel_path, item in self.item_map.items():
-            if item.checkState() == Qt.Checked:
-                paths.append(rel_path)
-        return sorted(paths)
-
-    def _get_checked_files(self) -> Dict[str, FileItem]:
-        """Returns a dictionary of all checked files and their metadata."""
-        checked_files = {}
-        for rel_path, item in self.item_map.items():
-            meta = self.file_metadata.get(rel_path)
-            if meta and not meta.is_dir and item.checkState() == Qt.Checked:
-                checked_files[rel_path] = meta
-        return checked_files
-
     def _add_current_state_to_history(self) -> bool:
         """Adds the current UI state to the history log."""
         if not self.root_path:
@@ -561,7 +432,7 @@ class AppController:
             root_path=self.root_path,
             prompt_text=self.view.get_instructions(),
             system_prompt_text=self.view.get_system_prompt(),
-            checked_paths=self._get_checked_paths_for_history(),
+            checked_paths=self.tree_controller.get_checked_paths_for_history(),
         )
         if updated:
             self.state_manager.save()

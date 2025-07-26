@@ -1,14 +1,14 @@
 import sys
 import traceback
 
-# Defer import to provide a better error message if PySide6 is missing
+
 try:
     from PySide6.QtWidgets import QApplication, QMessageBox
 except ImportError:
     print("Error: PySide6 is not installed.", file=sys.stderr)
     print("Please install the required packages by running:", file=sys.stderr)
     print("pip install -r requirements.txt", file=sys.stderr)
-    # A graphical message box is not possible without QApplication, so we exit.
+
     sys.exit(1)
 
 from app_controller import AppController
@@ -23,12 +23,11 @@ def main():
         app = QApplication(sys.argv)
         app.setStyle("Fusion")
 
-        # Dark theme stylesheet for a professional look and feel
         dark_stylesheet = """
         /* General */
         QWidget {
             background-color: #2b2b2b;
-            color: #f0f0f0;
+            color: #d4d4d4;
             border: 0px;
         }
         /* Main Window */
@@ -37,62 +36,62 @@ def main():
         }
         /* Buttons */
         QPushButton {
-            background-color: #43494A;
-            border: 1px solid #43494A;
+            background-color: #4a4d50;
+            border: 1px solid #3c3f41;
             padding: 5px 10px;
             border-radius: 4px;
         }
         QPushButton:hover {
-            background-color: #545A5B;
+            background-color: #5a5d60;
         }
         QPushButton:pressed {
-            background-color: #3E4344;
+            background-color: #3e4144;
         }
         QPushButton:disabled {
-            background-color: #3a3a3a;
-            color: #787878;
+            background-color: #3e4144;
+            color: #888888;
         }
         /* Primary Action Buttons */
         QPushButton#generate_button, QPushButton#apply_button {
-            background-color: #357ca5;
+            background-color: #3b6b48;
             color: white;
             font-weight: bold;
         }
         QPushButton#generate_button:hover, QPushButton#apply_button:hover {
-            background-color: #428bca;
+            background-color: #4a865a;
         }
         QPushButton#generate_button:pressed, QPushButton#apply_button:pressed {
-            background-color: #285e8e;
+            background-color: #31583c;
         }
         /* Text Inputs & Views */
         QLineEdit, QTextEdit, QTreeView, QListWidget {
-            background-color: #252526;
-            border: 1px solid #3c3c3c;
+            background-color: #1e1e1e;
+            border: 1px solid #3c3f41;
             padding: 5px;
             border-radius: 4px;
-            selection-background-color: #357ca5;
+            selection-background-color: #3a5c8e;
             selection-color: white;
         }
         QTreeView::item:hover {
-            background-color: #3e3e3e;
+            background-color: #2c2c2c;
         }
         QTreeView::item:selected {
-            background-color: #357ca5;
+            background-color: #3a5c8e;
         }
         QTreeView {
-            alternate-background-color: #303030;
+            alternate-background-color: #232323;
         }
         /* Header */
         QHeaderView::section {
-            background-color: #3c3c3c;
+            background-color: #3c3f41;
             border: none;
             padding: 4px;
             font-weight: bold;
         }
         /* Combobox */
         QComboBox {
-            background-color: #252526;
-            border: 1px solid #3c3c3c;
+            background-color: #4a4d50;
+            border: 1px solid #3c3f41;
             padding: 5px;
             border-radius: 4px;
         }
@@ -100,9 +99,9 @@ def main():
             border: none;
         }
         QComboBox QAbstractItemView {
-            background-color: #252526;
-            border: 1px solid #3c3c3c;
-            selection-background-color: #357ca5;
+            background-color: #1e1e1e;
+            border: 1px solid #3c3f41;
+            selection-background-color: #3a5c8e;
         }
         /* Labels */
         QLabel {
@@ -113,30 +112,38 @@ def main():
             width: 14px;
             height: 14px;
             border-radius: 3px;
-            border: 1px solid #555555;
+            border: 1px solid #888888;
         }
         QCheckBox::indicator:checked {
-            background-color: #357ca5;
-            border-color: #357ca5;
+            background-color: #3b6b48;
+            border-color: #4a865a;
         }
         QCheckBox::indicator:unchecked:hover {
-            border-color: #428bca;
+            border-color: #aaaaaa;
         }
         /* Splitter */
         QSplitter::handle {
-            background-color: #3c3c3c;
+            background-color: #3c3f41;
         }
         QSplitter::handle:horizontal { width: 1px; }
         QSplitter::handle:vertical { height: 1px; }
+        /* StatusBar */
+        QStatusBar {
+            padding: 3px;
+            border-top: 1px solid #3c3f41;
+        }
+        QStatusBar::item {
+            border: 0px;
+        }
         /* Scrollbars */
         QScrollBar:vertical {
             border: none;
-            background: #2b2b2b;
+            background: #1e1e1e;
             width: 10px;
             margin: 0;
         }
         QScrollBar::handle:vertical {
-            background: #4f4f4f;
+            background: #4a4d50;
             min-height: 20px;
             border-radius: 5px;
         }
@@ -148,12 +155,12 @@ def main():
         }
         QScrollBar:horizontal {
             border: none;
-            background: #2b2b2b;
+            background: #1e1e1e;
             height: 10px;
             margin: 0;
         }
         QScrollBar::handle:horizontal {
-            background: #4f4f4f;
+            background: #4a4d50;
             min-width: 20px;
             border-radius: 5px;
         }

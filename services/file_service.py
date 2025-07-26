@@ -38,9 +38,7 @@ class FileService:
             return 0
 
         try:
-            # Using file size is much faster and more memory-efficient than reading
-            # the entire file content. The approximation of 1 token ~= 4 bytes is
-            # generally sufficient for this purpose.
+
             size_in_bytes = os.path.getsize(filepath)
             return size_in_bytes // 4
         except (IOError, OSError):
@@ -74,7 +72,6 @@ class FileService:
         """
         file_items: Dict[str, FileItem] = {}
 
-        # Pass 1: Discover all files and directories, calculating initial token counts for files.
         for dirpath, dirnames, filenames in os.walk(root_path, topdown=True):
             dirnames[:] = [d for d in dirnames if d not in ignore_patterns]
             filenames[:] = [f for f in filenames if f not in ignore_patterns]
@@ -98,9 +95,6 @@ class FileService:
                     token_count=token_count,
                 )
 
-        # Pass 2: Aggregate token counts up to parent directories efficiently.
-        # We sort paths by depth (number of separators) in descending order,
-        # ensuring that children are processed before their parents.
         sorted_paths = sorted(
             file_items.keys(), key=lambda p: p.count(os.sep), reverse=True
         )
@@ -109,7 +103,7 @@ class FileService:
             item = file_items[rel_path]
             if item.token_count > 0:
                 parent_rel_path = os.path.dirname(rel_path)
-                # For top-level items, parent is '', which is not in file_items. This is correct.
+
                 if parent_item := file_items.get(parent_rel_path):
                     parent_item.token_count += item.token_count
 
@@ -126,9 +120,9 @@ class FileService:
 
             if patch.action in (FileAction.CREATE, FileAction.MODIFY):
                 if patch.new_content is None:
-                    # Safeguard against invalid patches
+
                     continue
-                # Ensure parent directory exists
+
                 parent_dir = os.path.dirname(full_path)
                 os.makedirs(parent_dir, exist_ok=True)
 
