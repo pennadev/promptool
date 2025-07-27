@@ -71,11 +71,5 @@ DEFAULT_TOKEN_WARNING_LIMIT = 32000
 DEFAULT_SYSTEM_PROMPT = "You are a helpful AI assistant."
 
 
-PROMPT_SYSTEM_TAG = "system_prompt"
-PROMPT_PROJECT_STRUCTURE_TAG = "project_structure"
-PROMPT_USER_QUERY_TAG = "user_query"
-PROMPT_FILE_CONTEXT_TAG = "file_context"
-PROMPT_DOCUMENT_TAG = "document"
-
-
 PATCH_ACTION_DELETE = "[ACTION: DELETE]"
+

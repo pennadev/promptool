@@ -1,6 +1,6 @@
 import os
 import re
-from typing import List
+from typing import List, Optional
 
 from services.patch_models import FilePatch, FileAction
 from constants import PATCH_ACTION_DELETE
@@ -72,7 +72,7 @@ def parse(patch_text: str, root_path: str) -> List[FilePatch]:
         # --- End security check ---
 
         # Handle full content and DELETE action here
-        old_content: str | None = None
+        old_content: Optional[str] = None
         if os.path.exists(full_path) and not os.path.isdir(full_path):
             try:
                 with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -81,7 +81,7 @@ def parse(patch_text: str, root_path: str) -> List[FilePatch]:
                 old_content = None
 
         action: FileAction
-        new_content: str | None
+        new_content: Optional[str]
 
         if content.strip() == PATCH_ACTION_DELETE:
             action = FileAction.DELETE

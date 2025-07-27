@@ -2,12 +2,6 @@ import os
 from typing import List, Dict, Callable, Tuple, Optional
 
 from services.file_service import FileItem
-from constants import (
-    PROMPT_PROJECT_STRUCTURE_TAG,
-    PROMPT_USER_QUERY_TAG,
-    PROMPT_FILE_CONTEXT_TAG,
-    PROMPT_DOCUMENT_TAG,
-)
 
 
 def generate_tree_structure_string(root_path: str, checked_paths: List[str]) -> str:
@@ -15,7 +9,7 @@ def generate_tree_structure_string(root_path: str, checked_paths: List[str]) -> 
     if not root_path or not checked_paths:
         return ""
 
-    lines = [f"{os.path.basename(root_path)}/"]
+    lines = ["./"]
     tree_structure = {}
     for path_str in checked_paths:
         parts = path_str.replace("\\", "/").split("/")
@@ -48,16 +42,13 @@ def generate_prompt_string(
     prompt_parts = []
 
     if include_tree and len(tree_string.splitlines()) > 1:
-
         prompt_parts.append(
-            f"{{{{{PROMPT_PROJECT_STRUCTURE_TAG}}}}}\n"
+            f"{{{{project_structure}}}}\n"
             f"```text\n{tree_string}\n```\n"
-            f"{{{{/{PROMPT_PROJECT_STRUCTURE_TAG}}}}}"
+            f"{{{{/project_structure}}}}"
         )
 
-    prompt_parts.append(
-        f"{{{{{PROMPT_USER_QUERY_TAG}}}}}\n{user_query}\n{{{{/{PROMPT_USER_QUERY_TAG}}}}}"
-    )
+    prompt_parts.append(f"{{{{user_query}}}}\n{user_query}\n{{{{/user_query}}}}")
 
     if checked_files:
         file_contents = []
@@ -71,16 +62,16 @@ def generate_prompt_string(
                 _, ext = os.path.splitext(rel_path)
                 lang = ext.lstrip(".") if ext else ""
                 file_contents.append(
-                    f'{{{{{PROMPT_DOCUMENT_TAG} path="{rel_path}"}}}}\n'
+                    f'{{{{document path="{rel_path}"}}}}\n'
                     f"```{lang}\n{content}\n```\n"
-                    f"{{{{/{PROMPT_DOCUMENT_TAG}}}}}"
+                    f"{{{{/document}}}}"
                 )
 
         if file_contents:
             prompt_parts.append(
-                f"{{{{{PROMPT_FILE_CONTEXT_TAG}}}}}\n"
+                f"{{{{file_context}}}}\n"
                 + "\n\n".join(file_contents)
-                + f"\n{{{{/{PROMPT_FILE_CONTEXT_TAG}}}}}"
+                + f"\n{{{{/file_context}}}}"
             )
 
     return "\n\n".join(prompt_parts).strip()

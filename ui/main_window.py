@@ -1,8 +1,8 @@
 import os
-from typing import Optional, List, Tuple, Any, Set
+from typing import Optional, List, Tuple, Any, Set, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QSize, QRegularExpression
-from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtGui import QRegularExpressionValidator, QCloseEvent
 from PySide6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -23,6 +23,9 @@ from PySide6.QtWidgets import (
 
 from ui.settings_dialog import SettingsDialog
 
+if TYPE_CHECKING:
+    from ..app_controller import AppController
+
 
 class MainWindow(QMainWindow):
     """
@@ -31,13 +34,13 @@ class MainWindow(QMainWindow):
     Delegates all actions to the controller via signals.
     """
 
-    def __init__(self, controller):
+    def __init__(self, controller: "AppController"):
         super().__init__()
         self.controller = controller
 
         self.setWindowTitle("LLM Codebase Prompt Builder")
         self.setGeometry(100, 100, 1200, 800)
-        self.setMinimumSize(800, 600)
+        self.setMinimumSize(1200, 800)
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -47,7 +50,7 @@ class MainWindow(QMainWindow):
         self.total_tokens_label = QLabel("Estimated Tokens: 0")
         self.statusBar().addPermanentWidget(self.total_tokens_label)
 
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter)
 
         left_pane = self._create_left_pane()
@@ -59,7 +62,7 @@ class MainWindow(QMainWindow):
 
         # The AppController is now responsible for connecting signals to slots.
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Handle the window close event."""
         self.controller.on_closing()
         super().closeEvent(event)
@@ -72,10 +75,8 @@ class MainWindow(QMainWindow):
         # --- Top controls: Directory selection and settings ---
         top_button_layout = QHBoxLayout()
         self.select_dir_button = QPushButton("Open Folder...")
-        self.refresh_button = QPushButton("Refresh")
         self.settings_button = QPushButton("Settings")
         top_button_layout.addWidget(self.select_dir_button)
-        top_button_layout.addWidget(self.refresh_button)
         top_button_layout.addStretch()
         top_button_layout.addWidget(self.settings_button)
         layout.addLayout(top_button_layout)
@@ -103,10 +104,10 @@ class MainWindow(QMainWindow):
         self.tree = QTreeView()
         self.tree.setAlternatingRowColors(True)
         header = self.tree.header()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tree.setSortingEnabled(True)
-        self.tree.sortByColumn(0, Qt.AscendingOrder)
+        self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         layout.addWidget(self.tree)
 
         return pane
@@ -119,7 +120,7 @@ class MainWindow(QMainWindow):
         self._create_history_section(layout)
 
         # Splitter for the main content areas (System Prompt and Instructions)
-        content_splitter = QSplitter(Qt.Vertical)
+        content_splitter = QSplitter(Qt.Orientation.Vertical)
         layout.addWidget(content_splitter, 1)  # Add with stretch
 
         system_prompt_widget = self._create_system_prompt_widget()
@@ -138,7 +139,9 @@ class MainWindow(QMainWindow):
         history_layout.addWidget(QLabel("History:"))
         self.history_combobox = QComboBox()
         self.history_combobox.setPlaceholderText("Load from history...")
-        self.history_combobox.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.history_combobox.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToContents
+        )
         self.delete_history_button = QPushButton("Delete")
         history_layout.addWidget(self.history_combobox, 1)
         history_layout.addWidget(self.delete_history_button)
@@ -243,9 +246,7 @@ class MainWindow(QMainWindow):
     def update_token_label(self, total_tokens: int, limit: int):
         is_over_limit = total_tokens > limit
         style = (
-            "color: #E57373; font-weight: bold;"
-            if is_over_limit
-            else "color: #81C784;"
+            "color: #E57373; font-weight: bold;" if is_over_limit else "color: #81C784;"
         )
         self.total_tokens_label.setStyleSheet(style)
         self.total_tokens_label.setText(f"Estimated Tokens: {total_tokens:,}")
@@ -302,7 +303,7 @@ class MainWindow(QMainWindow):
         # Return the full prompt text from the item data
         return self.system_prompt_combobox.currentData()
 
-    def get_selected_history_data(self) -> Any:
+    def get_selected_history_data(self) -> Optional[int]:
         # Return None if placeholder is selected
         if self.history_combobox.currentIndex() <= 0:
             return None
@@ -325,19 +326,23 @@ class MainWindow(QMainWindow):
         self.statusBar().setStyleSheet("color: #E57373;")
         self.statusBar().showMessage(message, 5000)
 
-    def show_error(self, title, message):
+    def show_error(self, title: str, message: str):
         msg_box = QMessageBox(self)
-        msg_box.setIcon(QMessageBox.Critical)
+        msg_box.setIcon(QMessageBox.Icon.Critical)
         msg_box.setText(message)
         msg_box.setWindowTitle(title)
-        msg_box.setStandardButtons(QMessageBox.Ok)
+        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
         msg_box.exec()
 
-    def ask_yes_no(self, title, message) -> bool:
+    def ask_yes_no(self, title: str, message: str) -> bool:
         reply = QMessageBox.question(
-            self, title, message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            self,
+            title,
+            message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        return reply == QMessageBox.Yes
+        return reply == QMessageBox.StandardButton.Yes
 
     def get_directory_path(self, initial_dir: str) -> Optional[str]:
         return QFileDialog.getExistingDirectory(self, "Select Directory", initial_dir)

@@ -1,8 +1,7 @@
 import os
-from datetime import datetime
-from typing import List, Dict, Any, Set, Tuple, Optional
+from typing import List, Set, Optional
 
-from PySide6.QtCore import Qt, Slot
+from PySide6.QtCore import Slot, QFileSystemWatcher, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from constants import (
@@ -11,14 +10,14 @@ from constants import (
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TOKEN_WARNING_LIMIT,
 )
+from controllers.history_controller import HistoryController
+from controllers.patch_controller import PatchController
+from controllers.system_prompt_controller import SystemPromptController
 from controllers.tree_controller import TreeController
-from services.state_manager import StateManager
-from services.file_service import FileService
 from services import prompt_service
-from services.patch_models import FilePatch
-from services.patch_parser import parse
+from services.file_service import FileService
+from services.state_manager import StateManager
 from ui.main_window import MainWindow
-from ui.apply_patch_dialog import ApplyPatchDialog
 
 
 class AppController:
@@ -35,6 +34,14 @@ class AppController:
 
         self.view = MainWindow(self)
         self.tree_controller = TreeController(self.view.tree)
+        self.history_controller = HistoryController(self)
+        self.system_prompt_controller = SystemPromptController(self)
+        self.patch_controller = PatchController(self)
+
+        self.fs_watcher = QFileSystemWatcher(self.view)
+        self.refresh_timer = QTimer(self.view)
+        self.refresh_timer.setSingleShot(True)
+        self.refresh_timer.setInterval(300)  # Coalesce fs events
 
         self._connect_signals()
         self._load_initial_state()
@@ -46,19 +53,35 @@ class AppController:
 
         # UI -> App controller (for app logic)
         self.view.select_dir_button.clicked.connect(self.prompt_for_directory)
-        self.view.refresh_button.clicked.connect(self.refresh_tree)
         self.view.settings_button.clicked.connect(self.open_settings)
-        self.view.history_combobox.currentIndexChanged.connect(self.on_history_select)
-        self.view.delete_history_button.clicked.connect(self.delete_history_entry)
-        self.view.system_prompt_combobox.currentIndexChanged.connect(
-            self.on_system_prompt_select
-        )
-        self.view.save_system_prompt_button.clicked.connect(self.save_system_prompt)
-        self.view.delete_system_prompt_button.clicked.connect(self.delete_system_prompt)
-        self.view.apply_patch_button.clicked.connect(self.on_apply_patch_clicked)
         self.view.copy_system_prompt_button.clicked.connect(self.copy_system_prompt)
         self.view.copy_tree_button.clicked.connect(self.copy_file_tree)
         self.view.generate_button.clicked.connect(self.generate_and_copy)
+
+        # Filesystem watcher for live updates
+        self.fs_watcher.directoryChanged.connect(self.schedule_refresh)
+        self.fs_watcher.fileChanged.connect(self.schedule_refresh)
+        self.refresh_timer.timeout.connect(self.refresh_tree)
+
+        # UI -> Sub-controllers
+        self.view.history_combobox.currentIndexChanged.connect(
+            self.history_controller.on_history_select
+        )
+        self.view.delete_history_button.clicked.connect(
+            self.history_controller.delete_history_entry
+        )
+        self.view.system_prompt_combobox.currentIndexChanged.connect(
+            self.system_prompt_controller.on_system_prompt_select
+        )
+        self.view.save_system_prompt_button.clicked.connect(
+            self.system_prompt_controller.save_system_prompt
+        )
+        self.view.delete_system_prompt_button.clicked.connect(
+            self.system_prompt_controller.delete_system_prompt
+        )
+        self.view.apply_patch_button.clicked.connect(
+            self.patch_controller.on_apply_patch_clicked
+        )
 
         # UI -> Tree controller (for tree logic)
         self.view.filter_input.textChanged.connect(
@@ -89,8 +112,8 @@ class AppController:
         self.view.set_instructions(last_prompt)
         self.view.set_system_prompt(last_system_prompt)
 
-        self._populate_history_dropdown()
-        self._populate_system_prompts_dropdown()
+        self.history_controller.populate_dropdown()
+        self.system_prompt_controller.populate_dropdown()
 
         last_dir = self.state_manager.get("last_directory")
         if last_dir and os.path.isdir(last_dir):
@@ -128,6 +151,14 @@ class AppController:
 
         checked_paths = self.tree_controller.get_checked_paths_for_history()
         self.open_directory(self.root_path, restore_checked_paths=checked_paths)
+
+    @Slot(str)
+    def schedule_refresh(self, path: str):
+        """Schedules a refresh of the file tree to coalesce multiple signals."""
+        # The path from QFileSystemWatcher is usually absolute.
+        # self.root_path is also absolute.
+        if self.root_path and os.path.abspath(path).startswith(self.root_path):
+            self.refresh_timer.start()
 
     def open_settings(self):
         """Opens the settings dialog and refreshes if changes were made."""
@@ -181,8 +212,8 @@ class AppController:
             )
             return
 
-        if self._add_current_state_to_history():
-            self._populate_history_dropdown()
+        if self.history_controller.add_current_state_to_history():
+            self.history_controller.populate_dropdown()
 
         final_prompt = prompt_service.generate_prompt_string(
             user_query=user_query,
@@ -219,140 +250,18 @@ class AppController:
         QGuiApplication.clipboard().setText(tree_string)
         self.view.show_info("Success", "File tree structure copied to clipboard!")
 
-    def on_history_select(self, index: int):
-        """Loads a state from the selected history entry."""
-        if index <= 0:
-            return
-
-        history_data = self.view.get_selected_history_data()
-        if not isinstance(history_data, int):
-            return
-
-        history = self.state_manager.get("prompt_history", [])
-        if not 0 <= history_data < len(history):
-            return
-
-        entry = history[history_data]
-        self.view.set_instructions(entry.get("prompt_text", ""))
-        self.view.set_system_prompt(
-            entry.get("system_prompt_text", DEFAULT_SYSTEM_PROMPT)
-        )
-
-        new_root_path = entry.get("root_path")
-        checked_paths = entry.get("checked_paths", [])
-        if new_root_path and os.path.isdir(new_root_path):
-            if self.root_path != new_root_path:
-                self.open_directory(new_root_path, restore_checked_paths=checked_paths)
-            else:
-                self.tree_controller.apply_checked_paths(checked_paths)
-        elif new_root_path:
-            self.view.show_error(
-                "History Error", f"Directory not found:\n{new_root_path}"
-            )
-
-    def delete_history_entry(self):
-        """Deletes the currently selected history entry."""
-        index = self.view.get_current_history_index()
-        if index <= 0:
-            self.view.show_info(
-                "Information", "Please select a history entry to delete."
-            )
-            return
-
-        history_index = self.view.get_history_item_data(index)
-        prompt_preview = self.view.get_history_item_text(index).split("] ", 1)[-1]
-
-        if self.view.ask_yes_no(
-            "Confirm Deletion",
-            f"Are you sure you want to delete this entry?\n\n'{prompt_preview}'",
-        ):
-            if self.state_manager.delete_from_history(history_index):
-                self.state_manager.save()
-                self._populate_history_dropdown()
-
-    def on_system_prompt_select(self, index: int):
-        """Loads a saved system prompt into the text edit."""
-        if index <= 0:
-            return
-        selected_prompt = self.view.get_selected_system_prompt_text()
-        if selected_prompt:
-            self.view.set_system_prompt(selected_prompt)
-
-    def save_system_prompt(self):
-        """Saves the current system prompt text to the list."""
-        prompt_text = self.view.get_system_prompt().strip()
-        if not prompt_text:
-            self.view.show_warning("Cannot Save", "System prompt cannot be empty.")
-            return
-
-        if self.state_manager.add_system_prompt(prompt_text):
-            self.state_manager.save()
-            self._populate_system_prompts_dropdown()
-            self.view.show_info("Success", "System prompt saved.")
-        else:
-            self.view.show_info("Information", "This system prompt is already saved.")
-
-    def delete_system_prompt(self):
-        """Deletes the selected system prompt from the list."""
-        selected_prompt = self.view.get_selected_system_prompt_text()
-        if not selected_prompt:
-            self.view.show_info(
-                "Information",
-                "Please select a system prompt from the dropdown to delete.",
-            )
-            return
-
-        if self.view.ask_yes_no(
-            "Confirm Deletion",
-            f"Are you sure you want to delete this system prompt?\n\n'{selected_prompt[:80]}...'",
-        ):
-            if self.state_manager.delete_system_prompt(selected_prompt):
-                self.state_manager.save()
-
-                if self.view.get_system_prompt().strip() == selected_prompt:
-                    self.view.set_system_prompt("")
-                self._populate_system_prompts_dropdown()
-                self.view.show_info("Success", "System prompt deleted.")
-
-    def on_apply_patch_clicked(self):
-        """
-        Reads a patch from the clipboard, parses it, and shows the review dialog.
-        """
-        if not self.root_path:
-            self.view.show_warning("No Project", "Please open a project folder first.")
-            return
-
-        patch_text = QGuiApplication.clipboard().text()
-        if not patch_text or not patch_text.strip():
-            self.view.show_warning(
-                "Clipboard Empty", "No patch text found in the clipboard."
-            )
-            return
-
-        try:
-            patches = parse(patch_text, self.root_path)
-            if not patches:
-                self.view.show_info(
-                    "No Changes Found",
-                    "The patch from the clipboard was parsed, but it resulted in no file changes.",
-                )
-                return
-
-            approved_patches = ApplyPatchDialog.run(patches, self.view)
-            if approved_patches:
-                self._execute_patch(approved_patches)
-
-        except ValueError as e:
-            self.view.show_error(
-                "Patch Parse Error", f"Could not parse patch from clipboard:\n\n{e}"
-            )
-
     def open_directory(
         self, path: str, restore_checked_paths: Optional[List[str]] = None
     ):
         """
-        Scans a directory and populates the file tree.
+        Scans a directory, populates the file tree, and sets up file system watcher.
         """
+        # Remove old paths from watcher to avoid watching non-existent or old dirs
+        if self.fs_watcher.directories():
+            self.fs_watcher.removePaths(self.fs_watcher.directories())
+        if self.fs_watcher.files():
+            self.fs_watcher.removePaths(self.fs_watcher.files())
+
         self.root_path = os.path.abspath(path)
         self.view.set_window_title(
             f"LLM Prompt Builder - {os.path.basename(self.root_path)}"
@@ -375,19 +284,17 @@ class AppController:
             file_metadata, checked_paths_to_load, self.view.get_filter_text()
         )
 
-    def _execute_patch(self, patches: List[FilePatch]):
-        """Orchestrates applying a patch by calling the file service and handling UI feedback."""
-        try:
-            self.file_service.apply_patches(self.root_path, patches)
-            self.view.show_info(
-                "Success", f"Successfully applied changes to {len(patches)} file(s)."
-            )
-            self.refresh_tree()
+        # Add new paths to watcher
+        dirs_to_watch = [self.root_path]
+        files_to_watch = []
+        for item in file_metadata.values():
+            if item.is_dir:
+                dirs_to_watch.append(item.path)
+            else:
+                files_to_watch.append(item.path)
 
-        except (IOError, OSError) as e:
-            self.view.show_error(
-                "File Error", f"An error occurred while applying the patch:\n{e}"
-            )
+        self.fs_watcher.addPaths(dirs_to_watch)
+        self.fs_watcher.addPaths(files_to_watch)
 
     def _get_display_path(self, path: str) -> str:
         """Formats a path for display in the UI."""
@@ -398,42 +305,3 @@ class AppController:
         if abs_path.startswith(home) and os.name != "nt":
             return os.path.join("~", os.path.relpath(abs_path, home))
         return abs_path
-
-    def _populate_history_dropdown(self):
-        """Prepares history data and tells the view to display it."""
-        history = self.state_manager.get("prompt_history", [])
-        history_items: List[Tuple[str, int]] = []
-
-        for i, entry in enumerate(reversed(history)):
-            try:
-                dt = datetime.fromisoformat(entry["timestamp"])
-                ts_str = dt.strftime("%Y-%m-%d %H:%M")
-            except (ValueError, KeyError):
-                ts_str = "Unknown Date"
-            prompt_preview = entry.get("prompt_text", "").strip().split("\n")[0]
-            display_text = f"[{ts_str}] {prompt_preview[:60]}" + (
-                "..." if len(prompt_preview) > 60 else ""
-            )
-            original_index = len(history) - 1 - i
-            history_items.append((display_text, original_index))
-
-        self.view.populate_history(history_items)
-
-    def _populate_system_prompts_dropdown(self):
-        """Gets system prompts from state and tells view to display them."""
-        prompts = self.state_manager.get_system_prompts()
-        self.view.populate_system_prompts(prompts)
-
-    def _add_current_state_to_history(self) -> bool:
-        """Adds the current UI state to the history log."""
-        if not self.root_path:
-            return False
-        updated = self.state_manager.add_to_history(
-            root_path=self.root_path,
-            prompt_text=self.view.get_instructions(),
-            system_prompt_text=self.view.get_system_prompt(),
-            checked_paths=self.tree_controller.get_checked_paths_for_history(),
-        )
-        if updated:
-            self.state_manager.save()
-        return updated

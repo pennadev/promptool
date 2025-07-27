@@ -3,6 +3,7 @@ from typing import List, Dict
 
 from PySide6.QtCore import Qt, QSortFilterProxyModel, Signal, QObject
 from PySide6.QtGui import QStandardItemModel, QStandardItem
+from PySide6.QtWidgets import QTreeView
 
 from services.file_service import FileItem
 
@@ -16,7 +17,7 @@ class TreeController(QObject):
 
     token_count_changed = Signal(int)
 
-    def __init__(self, tree_view):
+    def __init__(self, tree_view: QTreeView):
         super().__init__()
         self.tree_view = tree_view
         self.file_metadata: Dict[str, FileItem] = {}
@@ -29,7 +30,7 @@ class TreeController(QObject):
 
         self.filter_proxy_model = QSortFilterProxyModel()
         self.filter_proxy_model.setSourceModel(self.tree_model)
-        self.filter_proxy_model.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.filter_proxy_model.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.filter_proxy_model.setFilterKeyColumn(0)
         self.filter_proxy_model.setRecursiveFilteringEnabled(True)
 
@@ -71,12 +72,12 @@ class TreeController(QObject):
             name_item = QStandardItem(meta.name)
             name_item.setEditable(False)
             name_item.setCheckable(True)
-            name_item.setData(rel_path, Qt.UserRole)
+            name_item.setData(rel_path, Qt.ItemDataRole.UserRole)
 
             token_str = f"{meta.token_count:,}" if meta.token_count > 0 else ""
             token_item = QStandardItem(token_str)
             token_item.setEditable(False)
-            token_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            token_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
             parent_item.appendRow([name_item, token_item])
             self.item_map[rel_path] = name_item
@@ -94,14 +95,14 @@ class TreeController(QObject):
             for i in range(root.rowCount()):
                 child = root.child(i, 0)
                 if child.isCheckable():
-                    child.setCheckState(Qt.Unchecked)
-                    self._set_check_state_recursive(child, Qt.Unchecked)
+                    child.setCheckState(Qt.CheckState.Unchecked)
+                    self._set_check_state_recursive(child, Qt.CheckState.Unchecked)
 
             # Then, check the specified items
             items_to_update = [self.item_map[p] for p in paths if p in self.item_map]
             for item in items_to_update:
                 if item.isCheckable():
-                    item.setCheckState(Qt.Checked)
+                    item.setCheckState(Qt.CheckState.Checked)
 
             # Finally, update parent states for all checked items
             for item in items_to_update:
@@ -134,7 +135,7 @@ class TreeController(QObject):
         if not self.file_metadata:
             return
 
-        state = Qt.Checked if should_check else Qt.Unchecked
+        state = Qt.CheckState.Checked if should_check else Qt.CheckState.Unchecked
         source_model = self.tree_model
 
         self._is_updating_model = True
@@ -185,18 +186,18 @@ class TreeController(QObject):
         for row in range(child_count):
             child = parent.child(row, 0)
             state = child.checkState()
-            if state == Qt.Checked:
+            if state == Qt.CheckState.Checked:
                 checked_count += 1
-            elif state == Qt.PartiallyChecked:
+            elif state == Qt.CheckState.PartiallyChecked:
                 partially_checked_count += 1
 
         if parent.isCheckable():
             if checked_count == 0 and partially_checked_count == 0:
-                parent.setCheckState(Qt.Unchecked)
+                parent.setCheckState(Qt.CheckState.Unchecked)
             elif checked_count == child_count:
-                parent.setCheckState(Qt.Checked)
+                parent.setCheckState(Qt.CheckState.Checked)
             else:
-                parent.setCheckState(Qt.PartiallyChecked)
+                parent.setCheckState(Qt.CheckState.PartiallyChecked)
 
         self._update_parent_check_state(parent)
 
@@ -212,7 +213,7 @@ class TreeController(QObject):
         checked_files = {}
         for rel_path, item in self.item_map.items():
             meta = self.file_metadata.get(rel_path)
-            if meta and not meta.is_dir and item.checkState() == Qt.Checked:
+            if meta and not meta.is_dir and item.checkState() == Qt.CheckState.Checked:
                 checked_files[rel_path] = meta
         return checked_files
 
@@ -220,7 +221,7 @@ class TreeController(QObject):
         """Gets all paths that should be rendered in the tree structure (checked or partial)."""
         paths = []
         for rel_path, item in self.item_map.items():
-            if item.checkState() in (Qt.Checked, Qt.PartiallyChecked):
+            if item.checkState() in (Qt.CheckState.Checked, Qt.CheckState.PartiallyChecked):
                 paths.append(rel_path)
         return sorted(paths)
 
@@ -228,6 +229,6 @@ class TreeController(QObject):
         """Gets all explicitly checked items to save in history."""
         paths = []
         for rel_path, item in self.item_map.items():
-            if item.checkState() == Qt.Checked:
+            if item.checkState() == Qt.CheckState.Checked:
                 paths.append(rel_path)
         return sorted(paths)

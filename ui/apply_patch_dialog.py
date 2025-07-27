@@ -22,14 +22,14 @@ from ui.diff_view import DiffView
 class ApplyPatchDialog(QDialog):
     """A dialog for reviewing and applying an LLM-generated patch."""
 
-    def __init__(self, patches: List[FilePatch], parent=None):
+    def __init__(self, patches: List[FilePatch], parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.patches: List[FilePatch] = patches
         self.approved_patches: List[FilePatch] = []
 
         self.setWindowTitle("Review & Apply LLM Patch")
         self.setMinimumSize(900, 700)
-        self.resize(1000, 800)
+        self.resize(1200, 800)
 
         self.main_layout = QVBoxLayout(self)
         self.review_widget = self._create_review_widget()
@@ -45,7 +45,7 @@ class ApplyPatchDialog(QDialog):
         widget = QWidget()
         layout = QVBoxLayout(widget)
 
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
         layout.addWidget(splitter)
 
         # Left pane: File list
@@ -62,7 +62,7 @@ class ApplyPatchDialog(QDialog):
         self.diff_view = DiffView()
         splitter.addWidget(self.diff_view)
 
-        splitter.setSizes([300, 700])
+        splitter.setSizes([300, 900])
 
         button_layout = QHBoxLayout()
         self.apply_button = QPushButton("Apply Selected Changes")
@@ -90,27 +90,30 @@ class ApplyPatchDialog(QDialog):
             item = QListWidgetItem()
             prefix = action_prefixes.get(patch.action, "[?]")
             item.setText(f"{prefix} {patch.path}")
-            item.setData(Qt.UserRole, patch)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked)
+            item.setData(Qt.ItemDataRole.UserRole, patch)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
             self.file_list.addItem(item)
 
     def on_file_selected(
-        self, current_item: QListWidgetItem, previous_item: QListWidgetItem
+        self,
+        current_item: Optional[QListWidgetItem],
+        previous_item: Optional[QListWidgetItem],
     ):
         if not current_item:
             self.diff_view.set_content("", "")
             return
 
-        patch: FilePatch = current_item.data(Qt.UserRole)
-        self.diff_view.set_content(patch.old_content, patch.new_content)
+        patch: FilePatch = current_item.data(Qt.ItemDataRole.UserRole)
+        # Pass file_path to enable syntax highlighting
+        self.diff_view.set_content(patch.old_content, patch.new_content, patch.path)
 
     def apply_changes(self):
         self.approved_patches = []
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
-            if item.checkState() == Qt.Checked:
-                self.approved_patches.append(item.data(Qt.UserRole))
+            if item.checkState() == Qt.CheckState.Checked:
+                self.approved_patches.append(item.data(Qt.ItemDataRole.UserRole))
 
         if not self.approved_patches:
             QMessageBox.warning(
@@ -141,18 +144,20 @@ class ApplyPatchDialog(QDialog):
             self,
             "Confirm Patch Application",
             summary,
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        if reply == QMessageBox.Yes:
+        if reply == QMessageBox.StandardButton.Yes:
             self.accept()
 
     def get_patches(self) -> List[FilePatch]:
         return self.approved_patches
 
     @staticmethod
-    def run(patches: List[FilePatch], parent) -> Optional[List[FilePatch]]:
+    def run(
+        patches: List[FilePatch], parent: Optional[QWidget]
+    ) -> Optional[List[FilePatch]]:
         dialog = ApplyPatchDialog(patches, parent)
-        if dialog.exec() == QDialog.Accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             return dialog.get_patches()
         return None

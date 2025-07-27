@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QLabel,
     QLineEdit,
+    QWidget,
 )
 
 
@@ -19,7 +20,7 @@ class SettingsDialog(QDialog):
 
     def __init__(
         self,
-        parent,
+        parent: Optional[QWidget],
         initial_ignore_list: List[str],
         initial_extensions_list: List[str],
         initial_token_limit: int,
@@ -96,7 +97,8 @@ class SettingsDialog(QDialog):
 
         # --- Buttons ---
         button_box = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            self,
         )
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
@@ -120,7 +122,7 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def run(
-        parent,
+        parent: Optional[QWidget],
         initial_ignore_list: List[str],
         initial_extensions_list: List[str],
         initial_token_limit: int,
@@ -132,6 +134,6 @@ class SettingsDialog(QDialog):
         dialog = SettingsDialog(
             parent, initial_ignore_list, initial_extensions_list, initial_token_limit
         )
-        if dialog.exec() == QDialog.Accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             return dialog.get_settings()
         return None
