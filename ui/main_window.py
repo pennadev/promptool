@@ -1,8 +1,8 @@
 import os
-from typing import Optional, List, Tuple, Any, Set, TYPE_CHECKING
+from typing import Optional, List, Tuple, Any, Set, TYPE_CHECKING, cast
 
 from PySide6.QtCore import Qt, QSize, QRegularExpression
-from PySide6.QtGui import QRegularExpressionValidator, QCloseEvent
+from PySide6.QtGui import QRegularExpressionValidator, QCloseEvent, QStandardItemModel
 from PySide6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -191,7 +191,7 @@ class MainWindow(QMainWindow):
         return widget
 
     def _create_actions_section(self, layout: QVBoxLayout):
-        self.include_tree_var = QCheckBox("Include file tree structure in prompt")
+        self.include_tree_var = QCheckBox("Include file list in prompt")
         self.include_tree_var.setChecked(True)
         layout.addWidget(self.include_tree_var)
 
@@ -199,7 +199,7 @@ class MainWindow(QMainWindow):
 
         # Secondary actions
         self.copy_system_prompt_button = QPushButton("Copy System Prompt")
-        self.copy_tree_button = QPushButton("Copy File Tree")
+        self.copy_file_list_button = QPushButton("Copy File List")
 
         # Primary actions
         self.apply_patch_button = QPushButton("Apply Patch")
@@ -209,7 +209,7 @@ class MainWindow(QMainWindow):
 
         # Layout: secondary on left, primary on right
         action_buttons_layout.addWidget(self.copy_system_prompt_button)
-        action_buttons_layout.addWidget(self.copy_tree_button)
+        action_buttons_layout.addWidget(self.copy_file_list_button)
         action_buttons_layout.addStretch()
         action_buttons_layout.addWidget(self.apply_patch_button)
         action_buttons_layout.addWidget(self.generate_button)
@@ -258,7 +258,10 @@ class MainWindow(QMainWindow):
             self.history_combobox.clear()
             # Add a non-selectable placeholder item at the top.
             self.history_combobox.addItem("Load from history...")
-            self.history_combobox.model().item(0).setEnabled(False)
+            model = cast(QStandardItemModel, self.history_combobox.model())
+            item = model.item(0)
+            if item:
+                item.setEnabled(False)
 
             for text, data in items:
                 self.history_combobox.addItem(text, data)
@@ -277,7 +280,10 @@ class MainWindow(QMainWindow):
 
             self.system_prompt_combobox.clear()
             self.system_prompt_combobox.addItem("Load a saved system prompt...")
-            self.system_prompt_combobox.model().item(0).setEnabled(False)
+            model = cast(QStandardItemModel, self.system_prompt_combobox.model())
+            item = model.item(0)
+            if item:
+                item.setEnabled(False)
 
             for full_prompt in items:
                 # Use first line for display, truncate if too long

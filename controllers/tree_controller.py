@@ -30,7 +30,9 @@ class TreeController(QObject):
 
         self.filter_proxy_model = QSortFilterProxyModel()
         self.filter_proxy_model.setSourceModel(self.tree_model)
-        self.filter_proxy_model.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.filter_proxy_model.setFilterCaseSensitivity(
+            Qt.CaseSensitivity.CaseInsensitive
+        )
         self.filter_proxy_model.setFilterKeyColumn(0)
         self.filter_proxy_model.setRecursiveFilteringEnabled(True)
 
@@ -54,7 +56,7 @@ class TreeController(QObject):
         self._is_updating_model = True
         self.tree_model.removeRows(0, self.tree_model.rowCount())
         self.item_map.clear()
-        parent_map = {"": self.tree_model.invisibleRootItem()}
+        parent_map: Dict[str, QStandardItem] = {"": self.tree_model.invisibleRootItem()}
 
         sorted_paths = sorted(
             self.file_metadata.keys(), key=lambda p: p.replace(os.sep, "/")
@@ -69,20 +71,23 @@ class TreeController(QObject):
                 else parent_map[""]
             )
 
-            name_item = QStandardItem(meta.name)
-            name_item.setEditable(False)
-            name_item.setCheckable(True)
-            name_item.setData(rel_path, Qt.ItemDataRole.UserRole)
+            if parent_item:
+                name_item = QStandardItem(meta.name)
+                name_item.setEditable(False)
+                name_item.setCheckable(True)
+                name_item.setData(rel_path, Qt.ItemDataRole.UserRole)
 
-            token_str = f"{meta.token_count:,}" if meta.token_count > 0 else ""
-            token_item = QStandardItem(token_str)
-            token_item.setEditable(False)
-            token_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                token_str = f"{meta.token_count:,}" if meta.token_count > 0 else ""
+                token_item = QStandardItem(token_str)
+                token_item.setEditable(False)
+                token_item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
 
-            parent_item.appendRow([name_item, token_item])
-            self.item_map[rel_path] = name_item
-            if meta.is_dir:
-                parent_map[rel_path] = name_item
+                parent_item.appendRow([name_item, token_item])
+                self.item_map[rel_path] = name_item
+                if meta.is_dir:
+                    parent_map[rel_path] = name_item
 
         self._is_updating_model = False
 
@@ -94,7 +99,7 @@ class TreeController(QObject):
             root = self.tree_model.invisibleRootItem()
             for i in range(root.rowCount()):
                 child = root.child(i, 0)
-                if child.isCheckable():
+                if child and child.isCheckable():
                     child.setCheckState(Qt.CheckState.Unchecked)
                     self._set_check_state_recursive(child, Qt.CheckState.Unchecked)
 
@@ -168,7 +173,7 @@ class TreeController(QObject):
         """Recursively sets the check state for all children of an item."""
         for row in range(parent_item.rowCount()):
             child_item = parent_item.child(row, 0)
-            if child_item.isCheckable():
+            if child_item and child_item.isCheckable():
                 child_item.setCheckState(state)
                 if child_item.hasChildren():
                     self._set_check_state_recursive(child_item, state)
@@ -185,6 +190,8 @@ class TreeController(QObject):
 
         for row in range(child_count):
             child = parent.child(row, 0)
+            if not child:
+                continue
             state = child.checkState()
             if state == Qt.CheckState.Checked:
                 checked_count += 1
@@ -221,7 +228,10 @@ class TreeController(QObject):
         """Gets all paths that should be rendered in the tree structure (checked or partial)."""
         paths = []
         for rel_path, item in self.item_map.items():
-            if item.checkState() in (Qt.CheckState.Checked, Qt.CheckState.PartiallyChecked):
+            if item.checkState() in (
+                Qt.CheckState.Checked,
+                Qt.CheckState.PartiallyChecked,
+            ):
                 paths.append(rel_path)
         return sorted(paths)
 

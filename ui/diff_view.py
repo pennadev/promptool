@@ -1,64 +1,18 @@
-from typing import Optional, List, Tuple
-
+from typing import Optional
 import diff_match_patch as dmp_module
-from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import (
-    QFont,
-    QColor,
-    QTextCharFormat,
-    QTextCursor,
-    QTextBlockFormat,
-)
-from PySide6.QtWidgets import QWidget, QTextEdit, QHBoxLayout, QSplitter, QScrollBar
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QColor, QTextCharFormat, QTextCursor, QTextBlockFormat
+from PySide6.QtWidgets import QWidget, QTextEdit, QHBoxLayout, QSplitter
 
 from ui.syntax_highlighter import get_highlighter_for_filename
-
-
-class ScrollSynchronizer(QObject):
-    """A dedicated object to handle proportional scroll synchronization."""
-
-    def __init__(
-        self,
-        text_edit1: QTextEdit,
-        text_edit2: QTextEdit,
-        parent: Optional[QObject] = None,
-    ):
-        super().__init__(parent)
-        self._is_syncing = False
-        self.v1 = text_edit1.verticalScrollBar()
-        self.v2 = text_edit2.verticalScrollBar()
-        self.h1 = text_edit1.horizontalScrollBar()
-        self.h2 = text_edit2.horizontalScrollBar()
-
-        self.v1.valueChanged.connect(lambda v: self._sync(self.v1, self.v2, v))
-        self.v2.valueChanged.connect(lambda v: self._sync(self.v2, self.v1, v))
-        self.h1.valueChanged.connect(lambda v: self._sync(self.h1, self.h2, v))
-        self.h2.valueChanged.connect(lambda v: self._sync(self.h2, self.h1, v))
-
-    def _sync(self, source: QScrollBar, target: QScrollBar, value: int):
-        if self._is_syncing:
-            return
-        self._is_syncing = True
-
-        source_max = source.maximum() or 1
-        target_max = target.maximum() or 1
-
-        # Use floating point for precision
-        proportion = float(value) / source_max
-        target_value = round(proportion * target_max)
-
-        target.setValue(target_value)
-
-        self._is_syncing = False
 
 
 class DiffView(QWidget):
     """A widget to display a side-by-side diff of two texts with syntax highlighting."""
 
-    def __init__(self, parent: Optional[QWidget] = None):
+    def __init__(self, parent=None):
         super().__init__(parent)
         self.dmp = dmp_module.diff_match_patch()
-        self.dmp.Diff_Timeout = 0  # Disable timeout for potentially long diffs
 
         # Configuration
         font = QFont("monospace")
@@ -75,7 +29,7 @@ class DiffView(QWidget):
         self.highlighter_new = None
 
         # Synchronize scrolling
-        self.synchronizer = ScrollSynchronizer(self.old_text_edit, self.new_text_edit, self)
+        self._synchronize_scroll(self.old_text_edit, self.new_text_edit)
 
         # Layout
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -95,84 +49,38 @@ class DiffView(QWidget):
         text_edit.setStyleSheet("padding: 2px;")
         return text_edit
 
+    def _synchronize_scroll(self, left: QTextEdit, right: QTextEdit):
+        left_v_bar = left.verticalScrollBar()
+        right_v_bar = right.verticalScrollBar()
+        left_h_bar = left.horizontalScrollBar()
+        right_h_bar = right.horizontalScrollBar()
+
+        try:
+            left_v_bar.valueChanged.disconnect()
+            right_v_bar.valueChanged.disconnect()
+            left_h_bar.valueChanged.disconnect()
+            right_h_bar.valueChanged.disconnect()
+        except (TypeError, RuntimeError):
+            pass
+
+        left_v_bar.valueChanged.connect(right_v_bar.setValue)
+        right_v_bar.valueChanged.connect(left_v_bar.setValue)
+        left_h_bar.valueChanged.connect(right_h_bar.setValue)
+        right_h_bar.valueChanged.connect(left_h_bar.setValue)
+
     def set_content(
         self,
-        old_content: Optional[str],
-        new_content: Optional[str],
+        old_content: str | None,
+        new_content: str | None,
         file_path: Optional[str] = None,
     ):
         """Calculates and displays the diff with alignment and syntax highlighting."""
-        old_text = old_content or ""
-        new_text = new_content or ""
+        old_content = old_content or ""
+        new_content = new_content or ""
 
-        # 1. Get aligned lines and formatting instructions
-        old_lines, new_lines, format_info = self._get_aligned_diff(old_text, new_text)
+        self.old_text_edit.clear()
+        self.new_text_edit.clear()
 
-        # 2. Set the text content for both panes
-        self.old_text_edit.setPlainText("\n".join(old_lines))
-        self.new_text_edit.setPlainText("\n".join(new_lines))
-
-        # 3. Apply syntax highlighting (must happen before our custom formats)
-        self._apply_syntax_highlighting(file_path)
-
-        # 4. Apply diff formatting (background colors, etc.)
-        self._apply_diff_formatting(format_info)
-
-        # 5. Reset scroll positions to the top
-        self.old_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
-        self.new_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
-
-    def _get_aligned_diff(
-        self, text1: str, text2: str
-    ) -> Tuple[List[str], List[str], List[dict]]:
-        """
-        Performs a line-based diff and returns two lists of strings (one for each pane,
-        aligned with empty lines) and a list of dictionaries with formatting info.
-        """
-        lines1_raw, lines2_raw, line_array = self.dmp.diff_linesToChars(text1, text2)
-        diffs = self.dmp.diff_main(lines1_raw, lines2_raw, False)
-        self.dmp.diff_charsToLines(diffs, line_array)
-
-        old_pane_lines: List[str] = []
-        new_pane_lines: List[str] = []
-        format_info: List[dict] = []
-
-        lines1 = text1.splitlines()
-        lines2 = text2.splitlines()
-        i, j = 0, 0
-        line_num = 0
-
-        for op, data in diffs:
-            chunk_lines = data.splitlines()
-            for _ in chunk_lines:
-                if op == self.dmp.DIFF_INSERT:
-                    old_pane_lines.append("")
-                    new_pane_lines.append(lines2[j])
-                    format_info.append({"line": line_num, "type": "insert"})
-                    j += 1
-                elif op == self.dmp.DIFF_DELETE:
-                    old_pane_lines.append(lines1[i])
-                    new_pane_lines.append("")
-                    format_info.append({"line": line_num, "type": "delete"})
-                    i += 1
-                elif op == self.dmp.DIFF_EQUAL:
-                    old_pane_lines.append(lines1[i])
-                    new_pane_lines.append(lines2[j])
-                    line_diffs = self.dmp.diff_main(lines1[i], lines2[j])
-                    self.dmp.diff_cleanupSemantic(line_diffs)
-                    if any(op_l != self.dmp.DIFF_EQUAL for op_l, _ in line_diffs):
-                        format_info.append(
-                            {"line": line_num, "type": "modify", "diffs": line_diffs}
-                        )
-                    i += 1
-                    j += 1
-
-                line_num += 1
-
-        return old_pane_lines, new_pane_lines, format_info
-
-    def _apply_syntax_highlighting(self, file_path: Optional[str]):
-        """Detaches old highlighters and attaches new ones."""
         if self.highlighter_old:
             self.highlighter_old.setDocument(None)
         if self.highlighter_new:
@@ -185,82 +93,128 @@ class DiffView(QWidget):
             file_path, self.new_text_edit.document()
         )
 
-        # Force an immediate re-highlight before applying our formats over it.
-        if self.highlighter_old:
-            self.highlighter_old.rehighlight()
-        if self.highlighter_new:
-            self.highlighter_new.rehighlight()
+        aligned_lines = self._get_aligned_lines(old_content, new_content)
 
-    def _apply_diff_formatting(self, format_info: List[dict]):
-        """Iterates through formatting instructions and applies them to the documents."""
-        old_cursor = QTextCursor(self.old_text_edit.document())
-        new_cursor = QTextCursor(self.new_text_edit.document())
+        old_cursor = self.old_text_edit.textCursor()
+        new_cursor = self.new_text_edit.textCursor()
 
-        delete_block_fmt = QTextBlockFormat()
-        delete_block_fmt.setBackground(self.diff_delete_bg)
+        delete_format = self._create_line_block_format(self.diff_delete_bg)
+        insert_format = self._create_line_block_format(self.diff_insert_bg)
 
-        insert_block_fmt = QTextBlockFormat()
-        insert_block_fmt.setBackground(self.diff_insert_bg)
-
-        for info in format_info:
-            line_index = info["line"]
-            fmt_type = info["type"]
-
-            if fmt_type == "delete":
-                self._format_block(old_cursor, line_index, delete_block_fmt)
-            elif fmt_type == "insert":
-                self._format_block(new_cursor, line_index, insert_block_fmt)
-            elif fmt_type == "modify":
-                self._format_block(old_cursor, line_index, delete_block_fmt)
-                self._format_block(new_cursor, line_index, insert_block_fmt)
-                self._apply_intra_line_diff(
-                    old_cursor,
-                    line_index,
-                    info["diffs"],
-                    self.dmp.DIFF_DELETE,
-                    self.diff_delete_word_bg,
-                )
-                self._apply_intra_line_diff(
-                    new_cursor,
-                    line_index,
-                    info["diffs"],
-                    self.dmp.DIFF_INSERT,
-                    self.diff_insert_word_bg,
+        for old_line, new_line in aligned_lines:
+            if old_line is None:  # Insertion
+                assert new_line is not None
+                self._insert_formatted_line(new_cursor, new_line, insert_format)
+                old_cursor.insertBlock()  # Blank line for alignment
+            elif new_line is None:  # Deletion
+                assert old_line is not None
+                self._insert_formatted_line(old_cursor, old_line, delete_format)
+                new_cursor.insertBlock()  # Blank line
+            else:  # Equal or Modified
+                self._handle_modified_or_equal_line(
+                    old_cursor, new_cursor, old_line, new_line
                 )
 
-    def _format_block(
-        self, cursor: QTextCursor, line_index: int, block_format: QTextBlockFormat
+        self._ensure_final_newline(self.old_text_edit.textCursor())
+        self._ensure_final_newline(self.new_text_edit.textCursor())
+
+        self.old_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
+        self.new_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
+
+    def _get_aligned_lines(
+        self, text1: str, text2: str
+    ) -> list[tuple[str | None, str | None]]:
+        """Uses diff-match-patch to create a list of aligned line pairs."""
+        lines1_raw, lines2_raw, line_array = self.dmp.diff_linesToChars(text1, text2)
+        diffs = self.dmp.diff_main(lines1_raw, lines2_raw, False)
+        self.dmp.diff_charsToLines(diffs, line_array)
+
+        aligned = []
+        lines1 = text1.splitlines(True)
+        lines2 = text2.splitlines(True)
+        i, j = 0, 0
+
+        for op, data in diffs:
+            chunk_lines = data.splitlines(True)
+            if op == self.dmp.DIFF_INSERT:
+                for _ in chunk_lines:
+                    if j < len(lines2):
+                        aligned.append((None, lines2[j]))
+                        j += 1
+            elif op == self.dmp.DIFF_DELETE:
+                for _ in chunk_lines:
+                    if i < len(lines1):
+                        aligned.append((lines1[i], None))
+                        i += 1
+            elif op == self.dmp.DIFF_EQUAL:
+                for _ in chunk_lines:
+                    if i < len(lines1) and j < len(lines2):
+                        aligned.append((lines1[i], lines2[j]))
+                        i += 1
+                        j += 1
+        return aligned
+
+    def _handle_modified_or_equal_line(
+        self, old_cursor: QTextCursor, new_cursor: QTextCursor, old_line: str, new_line: str
     ):
-        """Applies a QTextBlockFormat to a specific line."""
-        block = cursor.document().findBlockByNumber(line_index)
-        if block.isValid():
-            cursor.setPosition(block.position())
-            cursor.setBlockFormat(block_format)
+        """Compares two lines and applies intra-line diffing if they are not identical."""
+        line_diffs = self.dmp.diff_main(old_line, new_line)
+        self.dmp.diff_cleanupSemantic(line_diffs)
+        has_diff = any(op != self.dmp.DIFF_EQUAL for op, _ in line_diffs)
 
-    def _apply_intra_line_diff(
-        self,
-        cursor: QTextCursor,
-        line_index: int,
-        diffs: list,
-        op_to_highlight: int,
-        word_bg_color: QColor,
+        old_cursor.insertBlock()
+        new_cursor.insertBlock()
+
+        if has_diff:
+            old_block_format = self._create_line_block_format(self.diff_delete_bg)
+            new_block_format = self._create_line_block_format(self.diff_insert_bg)
+            old_cursor.setBlockFormat(old_block_format)
+            new_cursor.setBlockFormat(new_block_format)
+
+            self._insert_intra_line_diff(
+                old_cursor, line_diffs, self.dmp.DIFF_DELETE, self.diff_delete_word_bg
+            )
+            self._insert_intra_line_diff(
+                new_cursor, line_diffs, self.dmp.DIFF_INSERT, self.diff_insert_word_bg
+            )
+        else:
+            old_cursor.insertText(old_line.rstrip("\r\n"))
+            new_cursor.insertText(new_line.rstrip("\r\n"))
+
+    def _insert_intra_line_diff(
+        self, cursor, diffs, op_to_highlight, word_bg_color
     ):
-        """Applies character-level highlighting for a modified line."""
-        block = cursor.document().findBlockByNumber(line_index)
-        if not block.isValid():
-            return
+        """Inserts text with character-level highlighting for a single line."""
+        word_highlight_format = QTextCharFormat()
+        word_highlight_format.setBackground(word_bg_color)
 
-        word_highlight_fmt = QTextCharFormat()
-        word_highlight_fmt.setBackground(word_bg_color)
-
-        current_pos_in_line = 0
         for op, text in diffs:
+            text = text.rstrip("\r\n")
+            if not text:
+                continue
+
             if op == self.dmp.DIFF_EQUAL:
-                current_pos_in_line += len(text)
+                cursor.insertText(text)
             elif op == op_to_highlight:
-                start_pos = block.position() + current_pos_in_line
-                end_pos = start_pos + len(text)
-                cursor.setPosition(start_pos)
-                cursor.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
-                cursor.mergeCharFormat(word_highlight_fmt)
-                current_pos_in_line += len(text)
+                cursor.insertText(text, word_highlight_format)
+
+    def _create_line_block_format(self, color):
+        """Creates a QTextBlockFormat for highlighting a line's background."""
+        line_format = QTextBlockFormat()
+        line_format.setBackground(color)
+        return line_format
+
+    def _insert_formatted_line(
+        self, cursor: QTextCursor, text: str, block_format: QTextBlockFormat
+    ):
+        """Inserts a line of text and applies a block format to it."""
+        cursor.insertBlock(block_format)
+        text_to_insert = text.rstrip("\r\n")
+        if text_to_insert:
+            cursor.insertText(text_to_insert)
+
+    def _ensure_final_newline(self, cursor: QTextCursor):
+        """Removes the extra blank line that insertBlock often adds at the end of the document."""
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if not cursor.block().text() and cursor.blockNumber() > 0:
+            cursor.deletePreviousChar()

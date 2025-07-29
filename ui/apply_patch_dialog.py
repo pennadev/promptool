@@ -22,7 +22,7 @@ from ui.diff_view import DiffView
 class ApplyPatchDialog(QDialog):
     """A dialog for reviewing and applying an LLM-generated patch."""
 
-    def __init__(self, patches: List[FilePatch], parent: Optional[QWidget] = None):
+    def __init__(self, patches: List[FilePatch], parent=None):
         super().__init__(parent)
         self.patches: List[FilePatch] = patches
         self.approved_patches: List[FilePatch] = []
@@ -30,6 +30,7 @@ class ApplyPatchDialog(QDialog):
         self.setWindowTitle("Review & Apply LLM Patch")
         self.setMinimumSize(900, 700)
         self.resize(1200, 800)
+        self.setWindowState(Qt.WindowState.WindowMaximized)
 
         self.main_layout = QVBoxLayout(self)
         self.review_widget = self._create_review_widget()
@@ -96,9 +97,7 @@ class ApplyPatchDialog(QDialog):
             self.file_list.addItem(item)
 
     def on_file_selected(
-        self,
-        current_item: Optional[QListWidgetItem],
-        previous_item: Optional[QListWidgetItem],
+        self, current_item: QListWidgetItem, previous_item: QListWidgetItem
     ):
         if not current_item:
             self.diff_view.set_content("", "")
@@ -113,7 +112,9 @@ class ApplyPatchDialog(QDialog):
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
             if item.checkState() == Qt.CheckState.Checked:
-                self.approved_patches.append(item.data(Qt.ItemDataRole.UserRole))
+                patch = item.data(Qt.ItemDataRole.UserRole)
+                if patch:
+                    self.approved_patches.append(patch)
 
         if not self.approved_patches:
             QMessageBox.warning(
@@ -154,9 +155,7 @@ class ApplyPatchDialog(QDialog):
         return self.approved_patches
 
     @staticmethod
-    def run(
-        patches: List[FilePatch], parent: Optional[QWidget]
-    ) -> Optional[List[FilePatch]]:
+    def run(patches: List[FilePatch], parent) -> Optional[List[FilePatch]]:
         dialog = ApplyPatchDialog(patches, parent)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             return dialog.get_patches()

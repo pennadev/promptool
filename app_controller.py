@@ -1,7 +1,7 @@
 import os
-from typing import List, Set, Optional
+from typing import List, Set, Optional, Dict
 
-from PySide6.QtCore import Slot, QFileSystemWatcher, QTimer
+from PySide6.QtCore import Slot, QFileSystemWatcher, QTimer, QObject, Signal, QThread
 from PySide6.QtGui import QGuiApplication
 
 from constants import (
@@ -15,22 +15,27 @@ from controllers.patch_controller import PatchController
 from controllers.system_prompt_controller import SystemPromptController
 from controllers.tree_controller import TreeController
 from services import prompt_service
-from services.file_service import FileService
+from services.directory_scanner import DirectoryScanner
+from services.file_service import FileService, FileItem
 from services.state_manager import StateManager
 from ui.main_window import MainWindow
 
 
-class AppController:
+class AppController(QObject):
     """
     The main controller for the LLM Prompt Builder application.
     It orchestrates the UI, state, services, and sub-controllers.
     """
 
+    scan_requested = Signal(str, set, set)
+
     def __init__(self):
+        super().__init__()
         self.state_manager = StateManager()
         self.file_service = FileService()
         self.root_path = ""
         self.source_file_extensions: Set[str] = set()
+        self._pending_checked_paths: List[str] = []
 
         self.view = MainWindow(self)
         self.tree_controller = TreeController(self.view.tree)
@@ -42,6 +47,14 @@ class AppController:
         self.refresh_timer = QTimer(self.view)
         self.refresh_timer.setSingleShot(True)
         self.refresh_timer.setInterval(300)  # Coalesce fs events
+
+        # Background thread for directory scanning
+        self.scanner_thread = QThread()
+        self.directory_scanner = DirectoryScanner(self.file_service)
+        self.directory_scanner.moveToThread(self.scanner_thread)
+        self.scan_requested.connect(self.directory_scanner.run_scan)
+        self.directory_scanner.scan_finished.connect(self.on_scan_finished)
+        self.scanner_thread.start()
 
         self._connect_signals()
         self._load_initial_state()
@@ -55,7 +68,7 @@ class AppController:
         self.view.select_dir_button.clicked.connect(self.prompt_for_directory)
         self.view.settings_button.clicked.connect(self.open_settings)
         self.view.copy_system_prompt_button.clicked.connect(self.copy_system_prompt)
-        self.view.copy_tree_button.clicked.connect(self.copy_file_tree)
+        self.view.copy_file_list_button.clicked.connect(self.copy_file_list)
         self.view.generate_button.clicked.connect(self.generate_and_copy)
 
         # Filesystem watcher for live updates
@@ -124,13 +137,18 @@ class AppController:
 
     def on_closing(self):
         """Handles the window close event, saving the current state."""
+        self.scanner_thread.quit()
+        self.scanner_thread.wait()
+
         self.state_manager.set("last_system_prompt", self.view.get_system_prompt())
         if self.root_path:
             self.state_manager.set("last_directory", self.root_path)
             self.state_manager.set("last_prompt", self.view.get_instructions())
-            self.state_manager.set(
-                "checked_paths", self.tree_controller.get_checked_paths_for_history()
-            )
+            if self.tree_controller.item_map:  # Only save if tree has been populated
+                self.state_manager.set(
+                    "checked_paths",
+                    self.tree_controller.get_checked_paths_for_history(),
+                )
         self.state_manager.save()
 
     def prompt_for_directory(self):
@@ -181,7 +199,8 @@ class AppController:
             self.state_manager.set("token_warning_limit", new_token_limit)
             self.source_file_extensions = new_extensions
             self.state_manager.save()
-            self.refresh_tree()
+            if self.root_path:
+                self.refresh_tree()
 
     @Slot(int)
     def on_token_count_changed(self, total_tokens: int):
@@ -197,18 +216,15 @@ class AppController:
         checked_files = self.tree_controller.get_checked_files()
         include_tree = self.view.is_include_tree_checked()
 
+        file_paths_for_structure = sorted(list(checked_files.keys()))
         tree_string = prompt_service.generate_tree_structure_string(
-            self.root_path, self.tree_controller.get_checked_paths_for_tree()
+            self.root_path, file_paths_for_structure
         )
 
-        if (
-            not user_query
-            and not checked_files
-            and not (include_tree and len(tree_string.splitlines()) > 1)
-        ):
+        if not user_query and not checked_files and not (include_tree and tree_string):
             self.view.show_warning(
                 "Missing Input",
-                "Please provide an instruction and select at least one file, or include the file tree.",
+                "Please provide an instruction and select at least one file, or include the file list.",
             )
             return
 
@@ -237,25 +253,41 @@ class AppController:
         QGuiApplication.clipboard().setText(system_prompt)
         self.view.show_info("Success", "System prompt copied to clipboard!")
 
-    def copy_file_tree(self):
-        """Generates and copies only the file tree structure."""
+    def copy_file_list(self):
+        """Generates and copies only the file list structure."""
+        checked_files = self.tree_controller.get_checked_files()
+        file_paths = sorted(list(checked_files.keys()))
+
         tree_string = prompt_service.generate_tree_structure_string(
-            self.root_path, self.tree_controller.get_checked_paths_for_tree()
+            self.root_path, file_paths
         )
-        if not tree_string.strip() or len(tree_string.splitlines()) <= 1:
+        if not tree_string.strip():
             self.view.show_warning(
-                "No Selection", "Please select files/folders to include in the tree."
+                "No Selection", "Please select files to include in the list."
             )
             return
         QGuiApplication.clipboard().setText(tree_string)
-        self.view.show_info("Success", "File tree structure copied to clipboard!")
+        self.view.show_info("Success", "File list structure copied to clipboard!")
 
     def open_directory(
         self, path: str, restore_checked_paths: Optional[List[str]] = None
     ):
         """
-        Scans a directory, populates the file tree, and sets up file system watcher.
+        Triggers an asynchronous scan of a directory. The UI is populated
+        when the scan_finished signal is received.
         """
+        self.view.set_current_directory_display(
+            f"Scanning {self._get_display_path(path)}..."
+        )
+        self.view.select_dir_button.setEnabled(False)
+        self.view.settings_button.setEnabled(False)
+        self.view.check_visible_button.setEnabled(False)
+        self.view.uncheck_visible_button.setEnabled(False)
+        self.view.filter_input.setEnabled(False)
+        self.tree_controller.tree_model.removeRows(
+            0, self.tree_controller.tree_model.rowCount()
+        )
+
         # Remove old paths from watcher to avoid watching non-existent or old dirs
         if self.fs_watcher.directories():
             self.fs_watcher.removePaths(self.fs_watcher.directories())
@@ -263,26 +295,33 @@ class AppController:
             self.fs_watcher.removePaths(self.fs_watcher.files())
 
         self.root_path = os.path.abspath(path)
+
+        self._pending_checked_paths = (
+            restore_checked_paths if restore_checked_paths is not None else []
+        )
+        if restore_checked_paths is None:
+            self.state_manager.set("checked_paths", [])
+
+        ignore_patterns = self.state_manager.get("ignore_patterns", DEFAULT_IGNORE_DIRS)
+        self.scan_requested.emit(
+            self.root_path, ignore_patterns, self.source_file_extensions
+        )
+
+    @Slot(dict)
+    def on_scan_finished(self, file_metadata: Dict[str, FileItem]):
+        """
+        Handles the result from the directory scanner, populating the tree
+        and updating the file system watcher. This runs on the main thread.
+        """
         self.view.set_window_title(
             f"LLM Prompt Builder - {os.path.basename(self.root_path)}"
         )
         self.view.set_current_directory_display(self._get_display_path(self.root_path))
 
-        ignore_patterns = self.state_manager.get("ignore_patterns", DEFAULT_IGNORE_DIRS)
-        file_metadata = self.file_service.scan_directory(
-            self.root_path, ignore_patterns, self.source_file_extensions
-        )
-
-        checked_paths_to_load = (
-            restore_checked_paths if restore_checked_paths is not None else []
-        )
-
-        if restore_checked_paths is None:
-            self.state_manager.set("checked_paths", [])
-
         self.tree_controller.populate_from_metadata(
-            file_metadata, checked_paths_to_load, self.view.get_filter_text()
+            file_metadata, self._pending_checked_paths, self.view.get_filter_text()
         )
+        self._pending_checked_paths = []
 
         # Add new paths to watcher
         dirs_to_watch = [self.root_path]
@@ -295,6 +334,13 @@ class AppController:
 
         self.fs_watcher.addPaths(dirs_to_watch)
         self.fs_watcher.addPaths(files_to_watch)
+
+        # Restore UI to normal state
+        self.view.select_dir_button.setEnabled(True)
+        self.view.settings_button.setEnabled(True)
+        self.view.check_visible_button.setEnabled(True)
+        self.view.uncheck_visible_button.setEnabled(True)
+        self.view.filter_input.setEnabled(True)
 
     def _get_display_path(self, path: str) -> str:
         """Formats a path for display in the UI."""

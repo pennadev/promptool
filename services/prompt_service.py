@@ -5,30 +5,14 @@ from services.file_service import FileItem
 
 
 def generate_tree_structure_string(root_path: str, checked_paths: List[str]) -> str:
-    """Generates a string representation of the selected file tree."""
+    """Generates a git-like file list string from the provided file paths."""
     if not root_path or not checked_paths:
         return ""
 
-    lines = ["./"]
-    tree_structure = {}
-    for path_str in checked_paths:
-        parts = path_str.replace("\\", "/").split("/")
-        current_level = tree_structure
-        for part in parts:
-            current_level = current_level.setdefault(part, {})
+    # Paths are relative. Normalize to use forward slashes for consistency.
+    normalized_paths = [path.replace(os.sep, "/") for path in checked_paths]
 
-    def builder(level, prefix=""):
-        items = sorted(level.keys())
-        for i, item in enumerate(items):
-            is_last = i == len(items) - 1
-            connector = "└── " if is_last else "├── "
-            lines.append(f"{prefix}{connector}{item}")
-            if level[item]:
-                new_prefix = prefix + ("    " if is_last else "│   ")
-                builder(level[item], new_prefix)
-
-    builder(tree_structure)
-    return "\n".join(lines)
+    return "\n".join(normalized_paths)
 
 
 def generate_prompt_string(
@@ -41,7 +25,7 @@ def generate_prompt_string(
     """Assembles the final prompt string from all its components."""
     prompt_parts = []
 
-    if include_tree and len(tree_string.splitlines()) > 1:
+    if include_tree and tree_string:
         prompt_parts.append(
             f"{{{{project_structure}}}}\n"
             f"```text\n{tree_string}\n```\n"

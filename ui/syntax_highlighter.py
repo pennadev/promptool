@@ -26,7 +26,7 @@ def get_highlighter_for_filename(
 class PythonHighlighter(QSyntaxHighlighter):
     """A basic, single-pass syntax highlighter for Python."""
 
-    def __init__(self, parent: Optional[QTextDocument] = None):
+    def __init__(self, parent: QTextDocument):
         super().__init__(parent)
 
         self.highlighting_rules = []
