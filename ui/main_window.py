@@ -46,10 +46,6 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central_widget)
         main_layout = QHBoxLayout(central_widget)
 
-        # Status Bar for notifications and token count
-        self.total_tokens_label = QLabel("Estimated Tokens: 0")
-        self.statusBar().addPermanentWidget(self.total_tokens_label)
-
         splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter)
 
@@ -70,35 +66,46 @@ class MainWindow(QMainWindow):
     def _create_left_pane(self):
         pane = QWidget()
         layout = QVBoxLayout(pane)
+        layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(5)
 
-        # --- Top controls: Directory selection and settings ---
-        top_button_layout = QHBoxLayout()
-        self.select_dir_button = QPushButton("Open Folder...")
-        self.settings_button = QPushButton("Settings")
-        top_button_layout.addWidget(self.select_dir_button)
-        top_button_layout.addStretch()
-        top_button_layout.addWidget(self.settings_button)
-        layout.addLayout(top_button_layout)
+        # --- 1. Project Header ---
+        project_header_layout = QHBoxLayout()
+        self.project_name_label = QLabel("No Project Open")
+        self.project_name_label.setObjectName("project_name_label")
+        project_header_layout.addWidget(self.project_name_label, 1)
 
-        self.current_dir_label = QLabel("No directory selected.")
-        self.current_dir_label.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        self.select_dir_button = QPushButton("Open...")
+        self.select_dir_button.setToolTip("Open a project folder")
+        project_header_layout.addWidget(self.select_dir_button)
+
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setToolTip("Application settings")
+        project_header_layout.addWidget(self.settings_button)
+        layout.addLayout(project_header_layout)
+
+        self.current_dir_label = QLabel("Select a folder to begin.")
+        self.current_dir_label.setObjectName("current_dir_label")
         self.current_dir_label.setWordWrap(True)
         layout.addWidget(self.current_dir_label)
 
-        # --- Filtering and selection (replaces QGroupBox) ---
-        layout.addWidget(QLabel("Filter Files & Folders:"))
+        # --- 2. File Tree Controls ---
+        tree_controls_layout = QHBoxLayout()
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("Filter by name...")
+        self.filter_input.setPlaceholderText("Filter files...")
         self.filter_input.setClearButtonEnabled(True)
-        layout.addWidget(self.filter_input)
+        tree_controls_layout.addWidget(self.filter_input, 1)
 
-        check_button_layout = QHBoxLayout()
-        self.check_visible_button = QPushButton("Check Visible")
-        self.uncheck_visible_button = QPushButton("Uncheck Visible")
-        check_button_layout.addWidget(self.check_visible_button)
-        check_button_layout.addWidget(self.uncheck_visible_button)
-        layout.addLayout(check_button_layout)
+        self.check_visible_button = QPushButton("Check")
+        self.check_visible_button.setProperty("class", "file_tree_button")
+        self.check_visible_button.setToolTip("Check all visible files")
+        tree_controls_layout.addWidget(self.check_visible_button)
+
+        self.uncheck_visible_button = QPushButton("Uncheck")
+        self.uncheck_visible_button.setProperty("class", "file_tree_button")
+        self.uncheck_visible_button.setToolTip("Uncheck all visible files")
+        tree_controls_layout.addWidget(self.uncheck_visible_button)
+        layout.addLayout(tree_controls_layout)
 
         # --- File tree view ---
         self.tree = QTreeView()
@@ -108,14 +115,20 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
-        layout.addWidget(self.tree)
+        layout.addWidget(self.tree, 1)
+
+        # --- 3. Footer with Token Count ---
+        self.total_tokens_label = QLabel("Tokens: 0")
+        self.total_tokens_label.setObjectName("total_tokens_label")
+        self.total_tokens_label.setContentsMargins(5, 5, 5, 5)
+        layout.addWidget(self.total_tokens_label)
 
         return pane
 
     def _create_right_pane(self) -> QWidget:
         pane = QWidget()
         layout = QVBoxLayout(pane)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
 
         self._create_history_section(layout)
 
@@ -221,9 +234,10 @@ class MainWindow(QMainWindow):
     def set_window_title(self, title: str):
         self.setWindowTitle(title)
 
-    def set_current_directory_display(self, text: str):
-        self.current_dir_label.setText(text)
-        self.current_dir_label.setToolTip(text)
+    def set_project_display(self, project_name: str, display_path: str):
+        self.project_name_label.setText(project_name)
+        self.current_dir_label.setText(display_path)
+        self.current_dir_label.setToolTip(display_path)
 
     def get_filter_text(self) -> str:
         return self.filter_input.text()
@@ -245,11 +259,12 @@ class MainWindow(QMainWindow):
 
     def update_token_label(self, total_tokens: int, limit: int):
         is_over_limit = total_tokens > limit
-        style = (
-            "color: #E57373; font-weight: bold;" if is_over_limit else "color: #81C784;"
-        )
-        self.total_tokens_label.setStyleSheet(style)
-        self.total_tokens_label.setText(f"Estimated Tokens: {total_tokens:,}")
+        # Use a dynamic property to allow styling via QSS
+        self.total_tokens_label.setProperty("over_limit", is_over_limit)
+        # Re-polish the widget to apply the new stylesheet property
+        self.total_tokens_label.style().unpolish(self.total_tokens_label)
+        self.total_tokens_label.style().polish(self.total_tokens_label)
+        self.total_tokens_label.setText(f"Tokens: {total_tokens:,}")
 
     def populate_history(self, items: List[Tuple[str, int]]):
         self.history_combobox.blockSignals(True)
@@ -325,12 +340,11 @@ class MainWindow(QMainWindow):
         return self.history_combobox.itemText(index)
 
     def show_info(self, title: str, message: str):
-        self.statusBar().setStyleSheet("color: #d4d4d4;")
         self.statusBar().showMessage(message, 5000)
 
     def show_warning(self, title: str, message: str):
-        self.statusBar().setStyleSheet("color: #E57373;")
-        self.statusBar().showMessage(message, 5000)
+        # Using an emoji as a visual cue since color is now part of the theme
+        self.statusBar().showMessage(f"⚠️ {message}", 5000)
 
     def show_error(self, title: str, message: str):
         msg_box = QMessageBox(self)

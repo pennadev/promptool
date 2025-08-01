@@ -2,9 +2,37 @@ from typing import Optional
 import diff_match_patch as dmp_module
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QColor, QTextCharFormat, QTextCursor, QTextBlockFormat
-from PySide6.QtWidgets import QWidget, QTextEdit, QHBoxLayout, QSplitter
+from PySide6.QtWidgets import QWidget, QTextEdit, QHBoxLayout, QSplitter, QScrollBar
 
 from ui.syntax_highlighter import get_highlighter_for_filename
+
+
+class _ScrollManager:
+    """Helper class to synchronize two scrollbars."""
+
+    def __init__(self, bar1: QScrollBar, bar2: QScrollBar):
+        self._bar1 = bar1
+        self._bar2 = bar2
+        self._syncing = False
+        self.enabled = True
+
+        self._bar1.valueChanged.connect(self._sync_bar2)
+        self._bar2.valueChanged.connect(self._sync_bar1)
+
+    def _sync_bar2(self, value: int):
+        if not self._syncing and self.enabled:
+            self._syncing = True
+            self._bar2.setValue(value)
+            self._syncing = False
+
+    def _sync_bar1(self, value: int):
+        if not self._syncing and self.enabled:
+            self._syncing = True
+            self._bar1.setValue(value)
+            self._syncing = False
+
+    def set_enabled(self, enabled: bool):
+        self.enabled = enabled
 
 
 class DiffView(QWidget):
@@ -28,8 +56,15 @@ class DiffView(QWidget):
         self.highlighter_old = None
         self.highlighter_new = None
 
-        # Synchronize scrolling
-        self._synchronize_scroll(self.old_text_edit, self.new_text_edit)
+        # Scroll manager
+        self.v_scroll_manager = _ScrollManager(
+            self.old_text_edit.verticalScrollBar(),
+            self.new_text_edit.verticalScrollBar(),
+        )
+        self.h_scroll_manager = _ScrollManager(
+            self.old_text_edit.horizontalScrollBar(),
+            self.new_text_edit.horizontalScrollBar(),
+        )
 
         # Layout
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -49,25 +84,6 @@ class DiffView(QWidget):
         text_edit.setStyleSheet("padding: 2px;")
         return text_edit
 
-    def _synchronize_scroll(self, left: QTextEdit, right: QTextEdit):
-        left_v_bar = left.verticalScrollBar()
-        right_v_bar = right.verticalScrollBar()
-        left_h_bar = left.horizontalScrollBar()
-        right_h_bar = right.horizontalScrollBar()
-
-        try:
-            left_v_bar.valueChanged.disconnect()
-            right_v_bar.valueChanged.disconnect()
-            left_h_bar.valueChanged.disconnect()
-            right_h_bar.valueChanged.disconnect()
-        except (TypeError, RuntimeError):
-            pass
-
-        left_v_bar.valueChanged.connect(right_v_bar.setValue)
-        right_v_bar.valueChanged.connect(left_v_bar.setValue)
-        left_h_bar.valueChanged.connect(right_h_bar.setValue)
-        right_h_bar.valueChanged.connect(left_h_bar.setValue)
-
     def set_content(
         self,
         old_content: str | None,
@@ -77,6 +93,10 @@ class DiffView(QWidget):
         """Calculates and displays the diff with alignment and syntax highlighting."""
         old_content = old_content or ""
         new_content = new_content or ""
+
+        # Disable scroll sync during update to prevent weird jumps
+        self.v_scroll_manager.set_enabled(False)
+        self.h_scroll_manager.set_enabled(False)
 
         self.old_text_edit.clear()
         self.new_text_edit.clear()
@@ -115,11 +135,15 @@ class DiffView(QWidget):
                     old_cursor, new_cursor, old_line, new_line
                 )
 
-        self._ensure_final_newline(self.old_text_edit.textCursor())
-        self._ensure_final_newline(self.new_text_edit.textCursor())
+        self._ensure_final_newline(self.old_text_edit)
+        self._ensure_final_newline(self.new_text_edit)
 
         self.old_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
         self.new_text_edit.moveCursor(QTextCursor.MoveOperation.Start)
+
+        # Re-enable scroll sync
+        self.v_scroll_manager.set_enabled(True)
+        self.h_scroll_manager.set_enabled(True)
 
     def _get_aligned_lines(
         self, text1: str, text2: str
@@ -127,31 +151,38 @@ class DiffView(QWidget):
         """Uses diff-match-patch to create a list of aligned line pairs."""
         lines1_raw, lines2_raw, line_array = self.dmp.diff_linesToChars(text1, text2)
         diffs = self.dmp.diff_main(lines1_raw, lines2_raw, False)
+        self.dmp.diff_cleanupSemantic(diffs)
         self.dmp.diff_charsToLines(diffs, line_array)
 
         aligned = []
-        lines1 = text1.splitlines(True)
-        lines2 = text2.splitlines(True)
-        i, j = 0, 0
+        i = 0
+        while i < len(diffs):
+            op1, data1 = diffs[i]
 
-        for op, data in diffs:
-            chunk_lines = data.splitlines(True)
-            if op == self.dmp.DIFF_INSERT:
-                for _ in chunk_lines:
-                    if j < len(lines2):
-                        aligned.append((None, lines2[j]))
-                        j += 1
-            elif op == self.dmp.DIFF_DELETE:
-                for _ in chunk_lines:
-                    if i < len(lines1):
-                        aligned.append((lines1[i], None))
-                        i += 1
-            elif op == self.dmp.DIFF_EQUAL:
-                for _ in chunk_lines:
-                    if i < len(lines1) and j < len(lines2):
-                        aligned.append((lines1[i], lines2[j]))
-                        i += 1
-                        j += 1
+            # Check for a modification (delete followed by insert)
+            if (
+                op1 == self.dmp.DIFF_DELETE
+                and i + 1 < len(diffs)
+                and diffs[i + 1][0] == self.dmp.DIFF_INSERT
+            ):
+                _, data2 = diffs[i + 1]
+                del_lines = data1.splitlines(True)
+                ins_lines = data2.splitlines(True)
+                for k in range(max(len(del_lines), len(ins_lines))):
+                    old_line = del_lines[k] if k < len(del_lines) else None
+                    new_line = ins_lines[k] if k < len(ins_lines) else None
+                    aligned.append((old_line, new_line))
+                i += 2
+            else:
+                chunk_lines = data1.splitlines(True)
+                for line in chunk_lines:
+                    if op1 == self.dmp.DIFF_EQUAL:
+                        aligned.append((line, line))
+                    elif op1 == self.dmp.DIFF_INSERT:
+                        aligned.append((None, line))
+                    elif op1 == self.dmp.DIFF_DELETE:
+                        aligned.append((line, None))
+                i += 1
         return aligned
 
     def _handle_modified_or_equal_line(
@@ -213,8 +244,10 @@ class DiffView(QWidget):
         if text_to_insert:
             cursor.insertText(text_to_insert)
 
-    def _ensure_final_newline(self, cursor: QTextCursor):
+    def _ensure_final_newline(self, text_edit: QTextEdit):
         """Removes the extra blank line that insertBlock often adds at the end of the document."""
+        cursor = text_edit.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
-        if not cursor.block().text() and cursor.blockNumber() > 0:
+        block = cursor.block()
+        if not block.text() and block.length() == 1 and block.blockNumber() > 0:
             cursor.deletePreviousChar()

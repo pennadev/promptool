@@ -133,7 +133,9 @@ class AppController(QObject):
             checked_paths = self.state_manager.get("checked_paths", [])
             self.open_directory(last_dir, restore_checked_paths=checked_paths)
         else:
-            self.view.set_current_directory_display("No directory selected.")
+            self.view.set_project_display(
+                "No Project Open", "Select a folder to begin."
+            )
 
     def on_closing(self):
         """Handles the window close event, saving the current state."""
@@ -276,8 +278,9 @@ class AppController(QObject):
         Triggers an asynchronous scan of a directory. The UI is populated
         when the scan_finished signal is received.
         """
-        self.view.set_current_directory_display(
-            f"Scanning {self._get_display_path(path)}..."
+        project_name = os.path.basename(os.path.abspath(path))
+        self.view.set_project_display(
+            f"Scanning: {project_name}", f"Scanning {self._get_display_path(path)}..."
         )
         self.view.select_dir_button.setEnabled(False)
         self.view.settings_button.setEnabled(False)
@@ -316,7 +319,8 @@ class AppController(QObject):
         self.view.set_window_title(
             f"LLM Prompt Builder - {os.path.basename(self.root_path)}"
         )
-        self.view.set_current_directory_display(self._get_display_path(self.root_path))
+        project_name = os.path.basename(self.root_path)
+        self.view.set_project_display(project_name, self._get_display_path(self.root_path))
 
         self.tree_controller.populate_from_metadata(
             file_metadata, self._pending_checked_paths, self.view.get_filter_text()

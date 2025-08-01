@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QTextEdit,
 )
 
 from services.patch_models import FilePatch, FileAction
@@ -22,7 +23,7 @@ from ui.diff_view import DiffView
 class ApplyPatchDialog(QDialog):
     """A dialog for reviewing and applying an LLM-generated patch."""
 
-    def __init__(self, patches: List[FilePatch], parent=None):
+    def __init__(self, comments: Optional[str], patches: List[FilePatch], parent=None):
         super().__init__(parent)
         self.patches: List[FilePatch] = patches
         self.approved_patches: List[FilePatch] = []
@@ -32,39 +33,32 @@ class ApplyPatchDialog(QDialog):
         self.resize(1200, 800)
         self.setWindowState(Qt.WindowState.WindowMaximized)
 
-        self.main_layout = QVBoxLayout(self)
-        self.review_widget = self._create_review_widget()
-        self.main_layout.addWidget(self.review_widget)
+        main_layout = QVBoxLayout(self)
 
-        self.file_list.currentItemChanged.connect(self.on_file_selected)
+        # 1. Optional LLM summary at the top
+        if comments:
+            main_layout.addWidget(self._create_comment_widget(comments))
 
-        self._populate_file_list()
-        if self.file_list.count() > 0:
-            self.file_list.setCurrentRow(0)
-
-    def _create_review_widget(self) -> QWidget:
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
+        # 2. Main content splitter for file list and diff view
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        layout.addWidget(splitter)
+        main_layout.addWidget(splitter, 1)  # Give all stretch to the splitter
 
-        # Left pane: File list
+        # 2a. Left pane: File list
         left_pane = QWidget()
         left_layout = QVBoxLayout(left_pane)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(QLabel("Files to be changed (uncheck to exclude):"))
         self.file_list = QListWidget()
-        self.file_list.setFont(QFont("monospace", 9))
         left_layout.addWidget(self.file_list)
         splitter.addWidget(left_pane)
 
-        # Right pane: Diff view
+        # 2b. Right pane: Diff view
         self.diff_view = DiffView()
         splitter.addWidget(self.diff_view)
 
         splitter.setSizes([300, 900])
 
+        # 3. Bottom action buttons
         button_layout = QHBoxLayout()
         self.apply_button = QPushButton("Apply Selected Changes")
         self.apply_button.setObjectName("apply_button")
@@ -76,9 +70,31 @@ class ApplyPatchDialog(QDialog):
         button_layout.addStretch()
         button_layout.addWidget(cancel_button)
         button_layout.addWidget(self.apply_button)
-        layout.addLayout(button_layout)
+        main_layout.addLayout(button_layout)
 
-        return widget
+        # Connect signals and populate
+        self.file_list.currentItemChanged.connect(self.on_file_selected)
+        self._populate_file_list()
+        if self.file_list.count() > 0:
+            self.file_list.setCurrentRow(0)
+
+    def _create_comment_widget(self, comments: str) -> QWidget:
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 10)
+
+        title = QLabel("LLM Patch Summary:")
+        title.setObjectName("dialog_title")
+        layout.addWidget(title)
+
+        comment_box = QTextEdit()
+        comment_box.setReadOnly(True)
+        comment_box.setPlainText(comments)
+        comment_box.setAcceptRichText(False)
+        comment_box.setMaximumHeight(150)
+        layout.addWidget(comment_box)
+
+        return container
 
     def _populate_file_list(self):
         self.file_list.clear()
@@ -155,8 +171,10 @@ class ApplyPatchDialog(QDialog):
         return self.approved_patches
 
     @staticmethod
-    def run(patches: List[FilePatch], parent) -> Optional[List[FilePatch]]:
-        dialog = ApplyPatchDialog(patches, parent)
+    def run(
+        comments: Optional[str], patches: List[FilePatch], parent
+    ) -> Optional[List[FilePatch]]:
+        dialog = ApplyPatchDialog(comments, patches, parent)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             return dialog.get_patches()
         return None

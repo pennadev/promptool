@@ -35,14 +35,14 @@ class SettingsDialog(QDialog):
 
         # --- Ignore patterns section ---
         ignore_title = QLabel("Ignored Files & Directories")
-        ignore_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        ignore_title.setProperty("class", "settings_title")
         main_layout.addWidget(ignore_title)
 
         ignore_desc = QLabel(
             "Enter one name per line. Any file or directory with a matching name will be excluded from the file tree."
         )
         ignore_desc.setWordWrap(True)
-        ignore_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        ignore_desc.setProperty("class", "settings_description")
         main_layout.addWidget(ignore_desc)
 
         self.ignore_text_edit = QTextEdit()
@@ -54,14 +54,14 @@ class SettingsDialog(QDialog):
 
         # --- Source file extensions section ---
         extensions_title = QLabel("Source File Extensions")
-        extensions_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        extensions_title.setProperty("class", "settings_title")
         main_layout.addWidget(extensions_title)
 
         extensions_desc = QLabel(
             "Enter one extension (e.g., `.py`) or full filename (e.g., `Dockerfile`) per line. These files will have their tokens counted and will be available for inclusion in the prompt."
         )
         extensions_desc.setWordWrap(True)
-        extensions_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        extensions_desc.setProperty("class", "settings_description")
         main_layout.addWidget(extensions_desc)
 
         self.extensions_text_edit = QTextEdit()
@@ -75,14 +75,14 @@ class SettingsDialog(QDialog):
 
         # --- Token Warning Limit section ---
         token_title = QLabel("Token Count Warning Threshold")
-        token_title.setStyleSheet("font-size: 11pt; font-weight: bold;")
+        token_title.setProperty("class", "settings_title")
         main_layout.addWidget(token_title)
 
         token_desc = QLabel(
             "Set a token count. If the estimated tokens for the selected files exceed this number, the token count display will turn red as a warning."
         )
         token_desc.setWordWrap(True)
-        token_desc.setStyleSheet("font-size: 9pt; color: #9E9E9E;")
+        token_desc.setProperty("class", "settings_description")
         main_layout.addWidget(token_desc)
 
         self.token_limit_input = QLineEdit(str(initial_token_limit))

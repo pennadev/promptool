@@ -1,8 +1,8 @@
 import os
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 from PySide6.QtCore import Qt, QSortFilterProxyModel, Signal, QObject
-from PySide6.QtGui import QStandardItemModel, QStandardItem
+from PySide6.QtGui import QStandardItemModel, QStandardItem, QColor
 from PySide6.QtWidgets import QTreeView
 
 from services.file_service import FileItem
@@ -37,6 +37,22 @@ class TreeController(QObject):
         self.filter_proxy_model.setRecursiveFilteringEnabled(True)
 
         self.tree_view.setModel(self.filter_proxy_model)
+
+    def _get_token_density_color(self, token_count: int) -> Optional[QColor]:
+        """Returns a background color based on token count for the heatmap."""
+        if token_count <= 500:  # Don't color small files
+            return None
+
+        # These are subtle background colors for a dark theme that hint at "heat"
+        # without being distracting.
+        if token_count > 8000:
+            return QColor("#582B2B")  # Dark, desaturated red for Very High
+        elif token_count > 4000:
+            return QColor("#483228")  # Dark, desaturated orange for High
+        elif token_count > 1000:
+            return QColor("#383428")  # Dark, desaturated yellow for Medium
+
+        return None
 
     def populate_from_metadata(
         self,
@@ -83,6 +99,11 @@ class TreeController(QObject):
                 token_item.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
+
+                color = self._get_token_density_color(meta.token_count)
+                if color:
+                    name_item.setBackground(color)
+                    token_item.setBackground(color)
 
                 parent_item.appendRow([name_item, token_item])
                 self.item_map[rel_path] = name_item

@@ -1,0 +1,36 @@
+[tool.pyright]
+# Specifies the root directory of your Python source code.
+# Based on your structure, all code is inside the "Programs" folder.
+include = ["Programs"]
+
+# Standard exclusion patterns for virtual environments, caches, and build artifacts.
+# This keeps the analysis focused on your source code.
+exclude = [
+    "**/__pycache__",
+    ".venv",
+    "venv",
+    "build",
+    "dist",
+]
+
+# The level of type-checking strictness.
+# "standard" is a great default that catches most common type errors.
+# You can later move to "strict" for maximum type safety.
+typeCheckingMode = "standard"
+
+# Specify the Python version your project targets.
+# PySide6 works well with modern Python versions.
+pythonVersion = "3.11"
+
+# Optional: Enable or disable specific diagnostic rules for more fine-grained control.
+# These are useful for maintaining code quality.
+reportUnusedImport = "warning"
+reportUnusedVariable = "warning"
+reportMissingModuleSource = "warning"
+
+# This helps Pyright find your installed packages (like PySide6).
+# It's highly recommended if you have a virtual environment.
+# Assumes a venv named '.venv' is in the same directory as this pyproject.toml file.
+# If your venv has a different name, change it here.
+venvPath = "."
+venv = ".venv"

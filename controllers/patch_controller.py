@@ -34,7 +34,7 @@ class PatchController:
             return
 
         try:
-            patches = parse(patch_text, self.app.root_path)
+            comments, patches = parse(patch_text, self.app.root_path)
             if not patches:
                 self.view.show_info(
                     "No Changes Found",
@@ -42,7 +42,7 @@ class PatchController:
                 )
                 return
 
-            approved_patches = ApplyPatchDialog.run(patches, self.view)
+            approved_patches = ApplyPatchDialog.run(comments, patches, self.view)
             if approved_patches:
                 self._execute_patch(approved_patches)
 

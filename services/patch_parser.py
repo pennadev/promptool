@@ -1,29 +1,41 @@
 import os
 import re
-from typing import List
+from typing import List, Tuple, Optional
 
 from services.patch_models import FilePatch, FileAction
 from constants import PATCH_ACTION_DELETE
 
 
-def parse(patch_text: str, root_path: str) -> List[FilePatch]:
+def parse(patch_text: str, root_path: str) -> Tuple[Optional[str], List[FilePatch]]:
     """
-    Parses a raw patch string from an LLM into a list of FilePatch objects.
+    Parses a raw patch string from an LLM into a list of FilePatch objects
+    and any comment/prose that precedes the first patch block.
     It expects the custom markdown block format (with '###' headers).
     """
-    # Normalize newlines and strip leading/trailing whitespace from the whole text block
-    patch_text = patch_text.strip().replace("\r\n", "\n")
-    if not patch_text:
-        return []
+    # Normalize newlines
+    patch_text_normalized = patch_text.replace("\r\n", "\n")
 
-    if not patch_text.startswith("###"):
+    if not patch_text_normalized.strip():
+        return None, []
+
+    # Find the start of the first actual patch block
+    first_block_match = re.search(r"^###\s", patch_text_normalized, re.MULTILINE)
+
+    if not first_block_match:
         raise ValueError(
-            "Invalid patch format. The response must start with a '###' file header."
+            "Invalid patch format. No '###' file headers found in the provided text."
         )
+
+    start_index = first_block_match.start()
+    comment_part = patch_text_normalized[:start_index].strip()
+    if not comment_part:
+        comment_part = None
+
+    patch_content = patch_text_normalized[start_index:]
 
     # --- It is our markdown format, so parse blocks ---
     patches: List[FilePatch] = []
-    file_blocks = re.split(r"(?=^###\s)", patch_text, flags=re.MULTILINE)
+    file_blocks = re.split(r"(?=^###\s)", patch_content, flags=re.MULTILINE)
     block_pattern = re.compile(
         r"^###\s*(?P<path>.+?)\s*\n```(?P<lang>[^\n]*)?\n(?P<content>.*)```\s*$",
         re.DOTALL,
@@ -102,6 +114,6 @@ def parse(patch_text: str, root_path: str) -> List[FilePatch]:
         )
 
     if not found_any_blocks:
-        raise ValueError("Input starts with '###' but no valid blocks were found.")
+        raise ValueError("Input contains '###' but no valid patch blocks were found.")
 
-    return patches
+    return comment_part, patches
