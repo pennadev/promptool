@@ -107,6 +107,15 @@ class AppController(QObject):
             lambda: self.tree_controller.toggle_visible_items(False)
         )
 
+        # New toolbar controls
+        self.view.extension_filter_combo.currentTextChanged.connect(
+            self._on_extension_filter_changed
+        )
+        self.view.show_only_source_check.toggled.connect(
+            self._on_show_only_source_toggled
+        )
+        # Expand/Collapse handled in view via helper methods
+
     def run(self):
         """Starts the main application loop by showing the main window."""
         self.view.show()
@@ -125,6 +134,16 @@ class AppController(QObject):
         self.view.set_instructions(last_prompt)
         self.view.set_system_prompt(last_system_prompt)
 
+        # Restore tree state if available
+        col_widths = self.state_manager.get("tree_column_widths", [])
+        sort_col = self.state_manager.get("tree_sort_column", 0)
+        sort_order = self.state_manager.get("tree_sort_order", 0)
+        if isinstance(col_widths, list):
+            try:
+                self.view.restore_tree_state(col_widths, int(sort_col), int(sort_order))
+            except Exception:
+                pass
+
         self.history_controller.populate_dropdown()
         self.system_prompt_controller.populate_dropdown()
 
@@ -141,6 +160,15 @@ class AppController(QObject):
         """Handles the window close event, saving the current state."""
         self.scanner_thread.quit()
         self.scanner_thread.wait()
+
+        # Save tree UI state
+        try:
+            widths, sort_col, sort_order = self.view.save_tree_state()
+            self.state_manager.set("tree_column_widths", widths)
+            self.state_manager.set("tree_sort_column", sort_col)
+            self.state_manager.set("tree_sort_order", sort_order)
+        except Exception:
+            pass
 
         self.state_manager.set("last_system_prompt", self.view.get_system_prompt())
         if self.root_path:
@@ -203,6 +231,8 @@ class AppController(QObject):
             self.state_manager.save()
             if self.root_path:
                 self.refresh_tree()
+            # Update "Show only source" to reflect new extensions list
+            self._refresh_extension_filter_menu()
 
     @Slot(int)
     def on_token_count_changed(self, total_tokens: int):
@@ -287,6 +317,8 @@ class AppController(QObject):
         self.view.check_visible_button.setEnabled(False)
         self.view.uncheck_visible_button.setEnabled(False)
         self.view.filter_input.setEnabled(False)
+        self.view.extension_filter_combo.setEnabled(False)
+        self.view.show_only_source_check.setEnabled(False)
         self.tree_controller.tree_model.removeRows(
             0, self.tree_controller.tree_model.rowCount()
         )
@@ -320,12 +352,17 @@ class AppController(QObject):
             f"LLM Prompt Builder - {os.path.basename(self.root_path)}"
         )
         project_name = os.path.basename(self.root_path)
-        self.view.set_project_display(project_name, self._get_display_path(self.root_path))
+        self.view.set_project_display(
+            project_name, self._get_display_path(self.root_path)
+        )
 
         self.tree_controller.populate_from_metadata(
             file_metadata, self._pending_checked_paths, self.view.get_filter_text()
         )
         self._pending_checked_paths = []
+
+        # Populate extension filter menu (based on current files)
+        self._refresh_extension_filter_menu()
 
         # Add new paths to watcher
         dirs_to_watch = [self.root_path]
@@ -345,6 +382,62 @@ class AppController(QObject):
         self.view.check_visible_button.setEnabled(True)
         self.view.uncheck_visible_button.setEnabled(True)
         self.view.filter_input.setEnabled(True)
+        self.view.extension_filter_combo.setEnabled(True)
+        self.view.show_only_source_check.setEnabled(True)
+
+    def _refresh_extension_filter_menu(self):
+        """Refresh the extension dropdown from current metadata and settings."""
+        combo = self.view.extension_filter_combo
+        current = combo.currentData()
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem("All Extensions", userData="*")
+            exts: Set[str] = set()
+            for meta in self.tree_controller.file_metadata.values():
+                if meta.is_dir:
+                    continue
+                _, ext = os.path.splitext(meta.name)
+                if ext:
+                    exts.add(ext.lower())
+            for ext in sorted(exts):
+                combo.addItem(ext, userData=ext)
+            # try to restore previous selection
+            if current is not None:
+                idx = combo.findData(current)
+                if idx != -1:
+                    combo.setCurrentIndex(idx)
+        finally:
+            combo.blockSignals(False)
+
+    def _on_extension_filter_changed(self, _text: str):
+        """Filter the tree by extension on top of text filter."""
+        selected = self.view.extension_filter_combo.currentData()
+        # Implement by adjusting the proxy filter using a regex pattern match on column 0
+        # We will refine via the name held in column 0 text and extension filter.
+        # Since QSortFilterProxyModel here filters only column 0 text, we integrate with TreeController:
+        # Reuse text filter and rely on controller-level filtering by name + ext
+        self.tree_controller.on_extension_filter_changed(
+            selected or "*",
+            self.view.show_only_source_check.isChecked(),
+            set(
+                self.state_manager.get(
+                    "source_file_extensions", DEFAULT_SOURCE_FILE_EXTENSIONS
+                )
+            ),
+        )
+
+    def _on_show_only_source_toggled(self, checked: bool):
+        selected = self.view.extension_filter_combo.currentData()
+        self.tree_controller.on_extension_filter_changed(
+            selected or "*",
+            checked,
+            set(
+                self.state_manager.get(
+                    "source_file_extensions", DEFAULT_SOURCE_FILE_EXTENSIONS
+                )
+            ),
+        )
 
     def _get_display_path(self, path: str) -> str:
         """Formats a path for display in the UI."""

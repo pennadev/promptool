@@ -37,9 +37,11 @@ class StateManager:
                     )
                     state.setdefault("system_prompts", [])
                     state.setdefault("last_system_prompt", DEFAULT_SYSTEM_PROMPT)
-                    state.setdefault(
-                        "token_warning_limit", DEFAULT_TOKEN_WARNING_LIMIT
-                    )
+                    state.setdefault("token_warning_limit", DEFAULT_TOKEN_WARNING_LIMIT)
+                    # New persisted UI state
+                    state.setdefault("tree_column_widths", [])
+                    state.setdefault("tree_sort_column", 0)
+                    state.setdefault("tree_sort_order", 0)
                     return state
         except (IOError, json.JSONDecodeError) as e:
             print(f"Could not load settings file: {e}. Using default settings.")
@@ -54,6 +56,10 @@ class StateManager:
             "ignore_patterns": list(DEFAULT_IGNORE_DIRS),
             "source_file_extensions": list(DEFAULT_SOURCE_FILE_EXTENSIONS),
             "token_warning_limit": DEFAULT_TOKEN_WARNING_LIMIT,
+            # New persisted UI defaults
+            "tree_column_widths": [],
+            "tree_sort_column": 0,
+            "tree_sort_order": 0,
         }
 
     def save(self):

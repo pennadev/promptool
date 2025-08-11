@@ -1,11 +1,73 @@
 import os
+import sys
+import subprocess
 from typing import List, Dict, Optional
 
-from PySide6.QtCore import Qt, QSortFilterProxyModel, Signal, QObject
-from PySide6.QtGui import QStandardItemModel, QStandardItem, QColor
+from PySide6.QtCore import Qt, QSortFilterProxyModel, Signal, QObject, QModelIndex
+from PySide6.QtGui import QStandardItemModel, QStandardItem, QColor, QGuiApplication
 from PySide6.QtWidgets import QTreeView
 
 from services.file_service import FileItem
+
+
+class FileFilterProxyModel(QSortFilterProxyModel):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._ext_filter = "*"
+        self._show_only_source = False
+        self._source_exts = set()
+        self.file_metadata: Dict[str, FileItem] = {}
+
+    def set_extension_filter(self, ext: str):
+        self._ext_filter = ext.lower() if ext else "*"
+        self.invalidateFilter()
+
+    def set_show_only_source(self, show: bool, source_exts: set[str]):
+        self._show_only_source = show
+        self._source_exts = {ext.lower() for ext in source_exts}
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:
+        # Text filter is the primary and first check
+        if not super().filterAcceptsRow(source_row, source_parent):
+            return False
+
+        source_model = self.sourceModel()
+        source_index = source_model.index(source_row, 0, source_parent)
+        if not source_index.isValid():
+            return False
+
+        item = source_model.itemFromIndex(source_index)
+        if not item:
+            return True  # Should not happen
+
+        rel_path = item.data(Qt.ItemDataRole.UserRole)
+        if not rel_path:
+            return True  # Always show parents
+
+        meta = self.file_metadata.get(rel_path)
+        if not meta:
+            return True  # Should not happen
+
+        # If it's a directory, we need to check if any of its children match
+        if meta.is_dir:
+            for i in range(item.rowCount()):
+                if self.filterAcceptsRow(i, source_index):
+                    return True
+            return False
+
+        # Extension filter
+        if self._ext_filter != "*":
+            if not rel_path.lower().endswith(self._ext_filter):
+                return False
+
+        # Source code filter
+        if self._show_only_source:
+            file_ext = os.path.splitext(rel_path)[1].lower()
+            if not file_ext or file_ext not in self._source_exts:
+                return False
+
+        return True
 
 
 class TreeController(QObject):
@@ -28,7 +90,7 @@ class TreeController(QObject):
         self.tree_model.setHorizontalHeaderLabels(["File / Folder", "Tokens"])
         self.tree_model.itemChanged.connect(self.on_item_changed)
 
-        self.filter_proxy_model = QSortFilterProxyModel()
+        self.filter_proxy_model = FileFilterProxyModel(self)
         self.filter_proxy_model.setSourceModel(self.tree_model)
         self.filter_proxy_model.setFilterCaseSensitivity(
             Qt.CaseSensitivity.CaseInsensitive
@@ -43,14 +105,12 @@ class TreeController(QObject):
         if token_count <= 500:  # Don't color small files
             return None
 
-        # These are subtle background colors for a dark theme that hint at "heat"
-        # without being distracting.
         if token_count > 8000:
-            return QColor("#582B2B")  # Dark, desaturated red for Very High
+            return QColor("#582B2B")  # Very High
         elif token_count > 4000:
-            return QColor("#483228")  # Dark, desaturated orange for High
+            return QColor("#483228")  # High
         elif token_count > 1000:
-            return QColor("#383428")  # Dark, desaturated yellow for Medium
+            return QColor("#383428")  # Medium
 
         return None
 
@@ -62,6 +122,7 @@ class TreeController(QObject):
     ):
         """Populates the tree view from scanned file metadata."""
         self.file_metadata = file_metadata
+        self.filter_proxy_model.file_metadata = file_metadata
         self._populate_tree_model()
         self.apply_checked_paths(checked_paths)
         self.on_filter_changed(filter_text)
@@ -97,7 +158,7 @@ class TreeController(QObject):
                 token_item = QStandardItem(token_str)
                 token_item.setEditable(False)
                 token_item.setTextAlignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
                 )
 
                 color = self._get_token_density_color(meta.token_count)
@@ -111,6 +172,7 @@ class TreeController(QObject):
                     parent_map[rel_path] = name_item
 
         self._is_updating_model = False
+        self.filter_proxy_model.invalidateFilter()
 
     def apply_checked_paths(self, paths: List[str]):
         """Sets checkbox states on the model from a list of paths."""
@@ -155,6 +217,16 @@ class TreeController(QObject):
     def on_filter_changed(self, text: str):
         """Filters the tree view based on the user's query."""
         self.filter_proxy_model.setFilterFixedString(text)
+
+    def on_extension_filter_changed(
+        self, ext: str, show_only_source: bool, source_exts: set[str]
+    ):
+        """
+        Updates internal filter state and reapplies filtering to the proxy model.
+        ext: "*" or an extension like ".py"
+        """
+        self.filter_proxy_model.set_extension_filter(ext)
+        self.filter_proxy_model.set_show_only_source(show_only_source, source_exts)
 
     def toggle_visible_items(self, should_check: bool):
         """Checks or unchecks all currently visible items in the tree."""
@@ -231,9 +303,7 @@ class TreeController(QObject):
 
     def update_total_token_count(self):
         """Calculates total tokens of checked files and emits a signal."""
-        total = sum(
-            meta.token_count for path, meta in self.get_checked_files().items()
-        )
+        total = sum(meta.token_count for path, meta in self.get_checked_files().items())
         self.token_count_changed.emit(total)
 
     def get_checked_files(self) -> Dict[str, FileItem]:
@@ -242,7 +312,9 @@ class TreeController(QObject):
         for rel_path, item in self.item_map.items():
             meta = self.file_metadata.get(rel_path)
             if meta and not meta.is_dir and item.checkState() == Qt.CheckState.Checked:
-                checked_files[rel_path] = meta
+                proxy_index = self.filter_proxy_model.mapFromSource(self.tree_model.indexFromItem(item))
+                if proxy_index.isValid():
+                    checked_files[rel_path] = meta
         return checked_files
 
     def get_checked_paths_for_tree(self) -> List[str]:
@@ -263,3 +335,55 @@ class TreeController(QObject):
             if item.checkState() == Qt.CheckState.Checked:
                 paths.append(rel_path)
         return sorted(paths)
+
+    # --- Context menu handlers ---
+    def _get_item_from_proxy(self, proxy_index: QModelIndex) -> Optional[QStandardItem]:
+        if not proxy_index.isValid():
+            return None
+        source_index = self.filter_proxy_model.mapToSource(proxy_index)
+        return self.tree_model.itemFromIndex(source_index)
+
+    def context_check_uncheck(self, proxy_index: QModelIndex, should_check: bool):
+        item = self._get_item_from_proxy(proxy_index)
+        if not item:
+            return
+        state = Qt.CheckState.Checked if should_check else Qt.CheckState.Unchecked
+        self._is_updating_model = True
+        try:
+            if item.isCheckable():
+                item.setCheckState(state)
+                self._set_check_state_recursive(item, state)
+                self._update_parent_check_state(item)
+        finally:
+            self._is_updating_model = False
+        self.update_total_token_count()
+
+    def context_copy_rel_path(self, proxy_index: QModelIndex):
+        item = self._get_item_from_proxy(proxy_index)
+        if not item:
+            return
+        rel_path = item.data(Qt.ItemDataRole.UserRole)
+        if rel_path:
+            QGuiApplication.clipboard().setText(rel_path)
+
+    def context_open_in_os(self, proxy_index: QModelIndex):
+        item = self._get_item_from_proxy(proxy_index)
+        if not item:
+            return
+        rel_path = item.data(Qt.ItemDataRole.UserRole)
+        if not rel_path:
+            return
+        meta = self.file_metadata.get(rel_path)
+        if not meta:
+            return
+
+        path = meta.path
+        try:
+            if os.name == "nt":
+                os.startfile(path)  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path])
+            else:
+                subprocess.Popen(["xdg-open", path])
+        except Exception:
+            pass

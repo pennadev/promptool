@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QTextEdit,
+    QFrame,
 )
 
 from services.patch_models import FilePatch, FileAction
@@ -34,10 +35,13 @@ class ApplyPatchDialog(QDialog):
         self.setWindowState(Qt.WindowState.WindowMaximized)
 
         main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setSpacing(10)
 
         # 1. Optional LLM summary at the top
         if comments:
             main_layout.addWidget(self._create_comment_widget(comments))
+            main_layout.addWidget(self._section_divider())
 
         # 2. Main content splitter for file list and diff view
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -47,6 +51,7 @@ class ApplyPatchDialog(QDialog):
         left_pane = QWidget()
         left_layout = QVBoxLayout(left_pane)
         left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
         left_layout.addWidget(QLabel("Files to be changed (uncheck to exclude):"))
         self.file_list = QListWidget()
         left_layout.addWidget(self.file_list)
@@ -56,10 +61,16 @@ class ApplyPatchDialog(QDialog):
         self.diff_view = DiffView()
         splitter.addWidget(self.diff_view)
 
-        splitter.setSizes([300, 900])
+        splitter.setSizes([360, 840])
+
+        # Divider before actions
+        main_layout.addWidget(self._section_divider())
 
         # 3. Bottom action buttons
         button_layout = QHBoxLayout()
+        button_layout.setContentsMargins(0, 0, 0, 0)
+        button_layout.setSpacing(10)
+
         self.apply_button = QPushButton("Apply Selected Changes")
         self.apply_button.setObjectName("apply_button")
         self.apply_button.clicked.connect(self.apply_changes)
@@ -78,10 +89,18 @@ class ApplyPatchDialog(QDialog):
         if self.file_list.count() > 0:
             self.file_list.setCurrentRow(0)
 
+    def _section_divider(self) -> QFrame:
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setFrameShadow(QFrame.Plain)
+        line.setObjectName("section_divider")
+        return line
+
     def _create_comment_widget(self, comments: str) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 10)
+        layout.setSpacing(6)
 
         title = QLabel("LLM Patch Summary:")
         title.setObjectName("dialog_title")

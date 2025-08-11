@@ -1,7 +1,7 @@
 from typing import Optional
 import diff_match_patch as dmp_module
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QColor, QTextCharFormat, QTextCursor, QTextBlockFormat
+from PySide6.QtGui import QFont, QColor, QTextCharFormat, QTextCursor, QTextBlockFormat, QPalette
 from PySide6.QtWidgets import QWidget, QTextEdit, QHBoxLayout, QSplitter, QScrollBar
 
 from ui.syntax_highlighter import get_highlighter_for_filename
@@ -36,7 +36,13 @@ class _ScrollManager:
 
 
 class DiffView(QWidget):
-    """A widget to display a side-by-side diff of two texts with syntax highlighting."""
+    """
+    A widget to display a side-by-side diff of two texts with syntax highlighting.
+
+    Accessibility:
+    - Provides optional colorblind-friendly palette via set_colorblind_friendly(True).
+    - Ensures focus visibility by enabling frame focus policy on text edits.
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -45,16 +51,21 @@ class DiffView(QWidget):
         # Configuration
         font = QFont("monospace")
         font.setPointSize(10)
-        self.diff_delete_bg = QColor("#402021")
-        self.diff_insert_bg = QColor("#2d402d")
-        self.diff_delete_word_bg = QColor("#642021")
-        self.diff_insert_word_bg = QColor("#2d502d")
+
+        # Theme (matches ui/theme.qss tokens with sensible fallbacks)
+        # Default: red/green; can be toggled to blue/orange for colorblind-friendly mode.
+        self._colorblind_friendly = False
+        self._apply_palette_colors()
 
         # Widgets
         self.old_text_edit = self._create_text_edit(font)
         self.new_text_edit = self._create_text_edit(font)
         self.highlighter_old = None
         self.highlighter_new = None
+
+        # Improve focus navigation and clarity
+        self.old_text_edit.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.new_text_edit.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         # Scroll manager
         self.v_scroll_manager = _ScrollManager(
@@ -70,11 +81,42 @@ class DiffView(QWidget):
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.old_text_edit)
         splitter.addWidget(self.new_text_edit)
+        splitter.setChildrenCollapsible(False)
         splitter.setSizes([1, 1])
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(splitter)
+
+    def _apply_palette_colors(self):
+        """
+        Sets diff colors from palette according to accessibility mode.
+        Default (red/green), Colorblind-friendly (orange/blue).
+        """
+        if not self._colorblind_friendly:
+            # Dark theme-aligned reds/greens (more contrast, deeper tones)
+            self.diff_delete_bg = QColor("#3A2022")       # line bg for deletions
+            self.diff_insert_bg = QColor("#1E3A2E")       # line bg for insertions
+            self.diff_delete_word_bg = QColor("#6A2A2C")  # intra-line deletion
+            self.diff_insert_word_bg = QColor("#235E3F")  # intra-line insertion
+        else:
+            # Colorblind-friendly scheme: orange/blue
+            self.diff_delete_bg = QColor("#4A2F17")       # dark orange-brown
+            self.diff_insert_bg = QColor("#1B314D")       # deep navy
+            self.diff_delete_word_bg = QColor("#7A4926")  # brighter orange
+            self.diff_insert_word_bg = QColor("#284F7A")  # brighter blue
+
+    def set_colorblind_friendly(self, enabled: bool):
+        """
+        Public API to switch the diff palette to a colorblind-friendly mode.
+        Call before set_content() for best effect.
+        """
+        self._colorblind_friendly = bool(enabled)
+        self._apply_palette_colors()
+        # Re-render current content to reflect new palette (if any text exists)
+        self.set_content(
+            self.old_text_edit.toPlainText(), self.new_text_edit.toPlainText()
+        )
 
     def _create_text_edit(self, font: QFont) -> QTextEdit:
         text_edit = QTextEdit()
@@ -82,6 +124,8 @@ class DiffView(QWidget):
         text_edit.setFont(font)
         text_edit.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
         text_edit.setStyleSheet("padding: 2px;")
+        # Ensure strong focus visibility (QSS provides the visual focus ring)
+        text_edit.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         return text_edit
 
     def set_content(

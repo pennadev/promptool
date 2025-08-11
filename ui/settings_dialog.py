@@ -26,12 +26,12 @@ class SettingsDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumSize(450, 600)
-        self.resize(500, 650)
+        self.setMinimumSize(480, 620)
+        self.resize(520, 680)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(15, 15, 15, 15)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(14, 14, 14, 14)  # consistent with refreshed spacing
+        main_layout.setSpacing(12)
 
         # --- Ignore patterns section ---
         ignore_title = QLabel("Ignored Files & Directories")
@@ -49,8 +49,6 @@ class SettingsDialog(QDialog):
         self.ignore_text_edit.setPlainText("\n".join(sorted(initial_ignore_list)))
         self.ignore_text_edit.setAcceptRichText(False)
         main_layout.addWidget(self.ignore_text_edit, 1)  # stretch factor = 1
-
-        main_layout.addSpacing(15)
 
         # --- Source file extensions section ---
         extensions_title = QLabel("Source File Extensions")
@@ -71,8 +69,6 @@ class SettingsDialog(QDialog):
         self.extensions_text_edit.setAcceptRichText(False)
         main_layout.addWidget(self.extensions_text_edit, 1)  # stretch factor = 1
 
-        main_layout.addSpacing(15)
-
         # --- Token Warning Limit section ---
         token_title = QLabel("Token Count Warning Threshold")
         token_title.setProperty("class", "settings_title")
@@ -89,16 +85,16 @@ class SettingsDialog(QDialog):
         self.token_limit_input.setValidator(
             QRegularExpressionValidator(QRegularExpression("[0-9]+"))
         )
-        self.token_limit_input.setMaximumWidth(120)
+        self.token_limit_input.setMaximumWidth(160)
         main_layout.addWidget(self.token_limit_input)
-
-        main_layout.addStretch(0)
 
         # --- Buttons ---
         button_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
+        button_box.setContentsMargins(0, 0, 0, 0)
+        button_box.setCenterButtons(False)
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
         main_layout.addWidget(button_box)
