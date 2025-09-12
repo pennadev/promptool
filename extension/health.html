@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLMPB Health</title>
+  <style>
+    :root { --bg:#0b1220; --card:#121826; --ink:#e8edf5; --muted:#9aa5b1; --ok:#16a34a; --bad:#ef4444; --line:#1b2233; }
+    body { margin:0; background:var(--bg); color:var(--ink); font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; width: 360px; }
+    header { padding: 10px 12px; border-bottom:1px solid var(--line); font-weight: 800; }
+    main { padding: 10px 12px; display:grid; gap:8px; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .status { display:flex; gap:8px; align-items:center; }
+    .pill { padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+    .pill.ok { color:#10b981; border-color:#065f46; }
+    .pill.bad { color:#f87171; border-color:#7f1d1d; }
+    button { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:6px 10px; cursor:pointer; }
+    button.secondary { background:transparent; color:var(--ink); border:1px solid var(--line); }
+    #events { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px; max-height:220px; overflow:auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; }
+    .evt { margin:0 0 6px; color:#cbd5e1; }
+    .ts { color:var(--muted); margin-right:6px; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>LLMPB Health</header>
+  <main>
+    <div class="row"><div>Native host</div><div id="native" class="pill">—</div></div>
+    <div class="row"><div>Active tab</div><div id="tab" class="muted">—</div></div>
+    <div class="row"><div>Claimed frame</div><div id="frame" class="muted">—</div></div>
+    <div class="row"><div>Last prompt size</div><div id="size" class="muted">—</div></div>
+
+    <div class="row">
+      <button id="btnPing">Ping</button>
+      <button class="secondary" id="btnInject">Inject</button>
+      <button class="secondary" id="btnClaim">Claim</button>
+      <button class="secondary" id="btnClear">Clear logs</button>
+    </div>
+
+    <div id="events"></div>
+  </main>
+  <script src="health.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "LLM Prompt Builder Bridge",
+  "version": "0.1.0",
+  "description": "Bridges prompts and responses between AI Studio and the desktop app.",
+  "permissions": ["tabs", "nativeMessaging", "scripting", "webNavigation"],
+  "host_permissions": [
+    "https://aistudio.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "LLMPB Health",
+    "default_popup": "health.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aistudio.google.com/*",
+        "https://aistudio.google.com/*/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

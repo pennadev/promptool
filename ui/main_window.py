@@ -10,7 +10,6 @@ from PySide6.QtGui import (
     QAction,
     QIcon,
     QKeySequence,
-    QGuiApplication,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -226,6 +225,7 @@ class MainWindow(QMainWindow):
         content_splitter.setChildrenCollapsible(False)
         layout.addWidget(content_splitter, 1)
 
+        # Show System Prompt and Instructions as first-class sections
         system_prompt_widget = self._create_system_prompt_widget()
         instructions_widget = self._create_instructions_widget()
 
@@ -234,6 +234,9 @@ class MainWindow(QMainWindow):
         content_splitter.setSizes([240, 520])
 
         layout.addWidget(self._section_divider())
+
+        # Chat panel (web LLM integration)
+        self.create_chat_section(layout)
 
         self._create_actions_section(layout)
 
@@ -262,7 +265,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(history_container)
 
     def _create_system_prompt_widget(self) -> QWidget:
-        widget = QWidget()
+        # Parent to the main window so it isn't garbage-collected
+        widget = QWidget(self)
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
@@ -330,6 +334,21 @@ class MainWindow(QMainWindow):
         action_buttons_layout.setContentsMargins(0, 0, 0, 0)
         action_buttons_layout.setSpacing(10)
 
+        self.apply_patch_button = QPushButton("Apply Patch…")
+        self.apply_patch_button.setObjectName("apply_button")
+        self.apply_patch_button.setIcon(self._std_icon(QStyle.SP_BrowserReload))
+        self.apply_patch_button.setToolTip("Apply patch from clipboard (Ctrl+Shift+A)")
+        self.generate_button = QPushButton("Generate Prompt")
+        self.generate_button.setObjectName("generate_button")
+        self.generate_button.setIcon(self._std_icon(QStyle.SP_MediaPlay))
+        self.generate_button.setToolTip("Generate and copy prompt (Ctrl+G)")
+
+        # Make Apply Patch a first-class action
+        action_buttons_layout.addWidget(self.apply_patch_button)
+        action_buttons_layout.addWidget(self.generate_button)
+        action_buttons_layout.addStretch()
+
+        # Secondary utilities
         self.copy_system_prompt_button = QPushButton("Copy System Prompt")
         self.copy_system_prompt_button.setIcon(
             self._std_icon(QStyle.SP_DialogOpenButton)
@@ -342,24 +361,60 @@ class MainWindow(QMainWindow):
         self.copy_file_list_button.setToolTip(
             "Copy selected file list to clipboard (Ctrl+Shift+C)"
         )
-
-        self.apply_patch_button = QPushButton("Apply Patch…")
-        self.apply_patch_button.setObjectName("apply_button")
-        self.apply_patch_button.setIcon(self._std_icon(QStyle.SP_BrowserReload))
-        self.apply_patch_button.setToolTip("Apply patch from clipboard (Ctrl+Shift+A)")
-        self.generate_button = QPushButton("Generate Prompt")
-        self.generate_button.setObjectName("generate_button")
-        self.generate_button.setIcon(self._std_icon(QStyle.SP_MediaPlay))
-        self.generate_button.setToolTip("Generate and copy prompt (Ctrl+G)")
-
         action_buttons_layout.addWidget(self.copy_system_prompt_button)
         action_buttons_layout.addWidget(self.copy_file_list_button)
-        action_buttons_layout.addStretch()
-        action_buttons_layout.addWidget(self.apply_patch_button)
-        action_buttons_layout.addWidget(self.generate_button)
 
         actions_layout.addLayout(action_buttons_layout)
         layout.addWidget(actions_container)
+
+    # --- Chat panel (M1) ---
+    def create_chat_section(self, layout: QVBoxLayout):
+        chat_container = QWidget()
+        chat_layout = QVBoxLayout(chat_container)
+        chat_layout.setContentsMargins(0, 0, 0, 0)
+        chat_layout.setSpacing(6)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(8)
+
+        header.addWidget(QLabel("Web Chat:"))
+
+        self.chat_provider_combo = QComboBox()
+        self.chat_provider_combo.addItem("AI Studio", userData="aistudio")
+        header.addWidget(self.chat_provider_combo)
+
+        self.chat_status_label = QLabel("Not connected")
+        self.chat_status_label.setObjectName("chat_status_label")
+        header.addWidget(self.chat_status_label, 1)
+
+        self.chat_send_button = QPushButton("Send to Web")
+        self.chat_send_button.setIcon(self._std_icon(QStyle.SP_ArrowForward))
+        header.addWidget(self.chat_send_button)
+
+        chat_layout.addLayout(header)
+
+        # Assistant response UI removed
+
+        # No streaming/diagnostics footer; keep section lean
+        layout.addWidget(self._section_divider())
+        layout.addWidget(chat_container)
+
+    # --- Chat helpers (used by controller) ---
+    def chat_set_status(self, text: str):
+        self.chat_status_label.setText(text)
+
+    def chat_set_response_text(self, text: str):
+        # Assistant response UI removed
+        pass
+
+    def chat_get_response_text(self) -> str:
+        # Assistant response UI removed
+        return ""
+
+    def chat_set_patch_available(self, available: bool):
+        # No-op retained for compatibility; chat patch button removed
+        pass
 
     def _install_shortcuts(self):
         sc_open = QShortcut(QKeySequence("Ctrl+O"), self)

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM Prompt Builder — AI Studio, zero keys</title>
+  <meta name="description" content="Ride Google AI Studio. No API keys. Local‑first prompts and one‑click patches." />
+  <meta name="color-scheme" content="dark light" />
+  <style>
+    :root{
+      --bg:#0a0b10; --panel:#0e1118; --ink:#e7ecf4; --muted:#9aa5b1; --line:#171b24;
+      --acid:#00e5ff; --violet:#8b5cf6; --hot:#ff4dd8; --ok:#14f195;
+    }
+    @media (prefers-color-scheme: light){:root{--bg:#ffffff;--panel:#f6f8fb;--ink:#0d1220;--muted:#5b6575;--line:#e7ebf3;--acid:#2563eb;--violet:#7c3aed;--hot:#db2777;--ok:#059669}}
+
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.5}
+
+    /* Background vibe */
+    .grid-bg{position:fixed;inset:0;pointer-events:none;z-index:-2;
+      background:
+        radial-gradient(60% 40% at 50% -10%, color-mix(in oklab,var(--acid),transparent 80%), transparent 60%),
+        radial-gradient(50% 35% at 100% 0%, color-mix(in oklab,var(--violet),transparent 85%), transparent 60%),
+        linear-gradient(var(--bg), var(--bg));}
+    .grid-lines{position:fixed;inset:0;z-index:-1;opacity:.08;pointer-events:none;
+      background:
+        repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 40px),
+        repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 40px);
+    }
+
+    /* Top bar */
+    .bar{position:sticky;top:0;backdrop-filter:saturate(140%) blur(8px);-webkit-backdrop-filter:saturate(140%) blur(8px);
+      background:linear-gradient(180deg, rgba(10,11,16,.75), rgba(10,11,16,.35)); border-bottom:1px solid var(--line);
+    }
+    .bar-inner{max-width:1040px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+    .brand{font-weight:900;letter-spacing:-.02em}
+    .action{display:inline-flex;gap:10px}
+    .btn{background:linear-gradient(135deg,var(--acid),var(--violet));color:#0b1220;text-decoration:none;padding:10px 16px;border-radius:12px;font-weight:900}
+    .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+
+    /* Hero */
+    .wrap{max-width:1040px;margin:0 auto;padding:56px 16px 72px}
+    .badge{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 10px;font-size:.9rem}
+    .hero{display:grid;gap:18px;justify-items:start;text-align:left}
+    .hero h1{margin:0;font-size:clamp(2.1rem,2.1rem + 2.5vw,3.6rem);line-height:1.05;letter-spacing:-.02em;
+      background:linear-gradient(90deg,var(--acid),var(--ink));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+    .hero p{margin:0;color:var(--muted);max-width:60ch}
+    .hero-cta{display:flex;gap:12px;flex-wrap:wrap}
+
+    /* Panels */
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 16px;margin-top:18px;
+      box-shadow:0 20px 60px rgba(0,0,0,.25);}
+    .panel.gradient{border:1px solid transparent; background:
+      linear-gradient(var(--panel), var(--panel)) padding-box,
+      linear-gradient(135deg, color-mix(in oklab,var(--acid),#000 10%), color-mix(in oklab,var(--violet),#000 10%)) border-box;}
+    h2{margin:0 0 10px;font-size:1.2rem;color:color-mix(in oklab,var(--acid),var(--ink) 35%)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    .card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+    .card h3{margin:0 0 6px;font-size:1rem}
+    .micro{color:var(--muted);font-size:.95rem;margin:0}
+
+    footer{margin:28px 0;color:var(--muted);text-align:center;font-size:.95rem}
+  </style>
+</head>
+<body>
+  <div class="grid-bg"></div>
+  <div class="grid-lines"></div>
+  <div class="bar">
+    <div class="bar-inner">
+      <div class="brand">LLM Prompt Builder</div>
+      <div class="action">
+        <a class="btn" href="extension/">Install Extension</a>
+        <a class="btn ghost" href="AGENTS.md">Quickstart</a>
+      </div>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="hero">
+      <span class="badge">Runs on Google AI Studio · Zero API keys</span>
+      <h1>Freeload AI Studio. Build perfect prompts.</h1>
+      <p>Select files, send in‑browser, stream back and apply patches — all local, no proxy, no keys.</p>
+      <div class="hero-cta">
+        <a class="btn" href="extension/">Install Extension</a>
+        <a class="btn ghost" href="native_host/README.md">Enable Native Host</a>
+      </div>
+    </div>
+
+    <section class="panel gradient" aria-labelledby="why">
+      <h2 id="why">Why devs love it</h2>
+      <div class="grid">
+        <div class="card"><h3>Zero keys</h3><p class="micro">Use your AI Studio session. No billing setup.</p></div>
+        <div class="card"><h3>Local‑first</h3><p class="micro">Your repo stays on disk. We read, never upload.</p></div>
+        <div class="card"><h3>Token smart</h3><p class="micro">Live estimates keep prompts within limits.</p></div>
+        <div class="card"><h3>One‑click patches</h3><p class="micro">Diff → approve → apply. Fast and safe.</p></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="how">
+      <h2 id="how">Three steps</h2>
+      <div class="grid">
+        <div class="card"><h3>1. Install</h3><p class="micro">Load the extension, open AI Studio.</p></div>
+        <div class="card"><h3>2. Send</h3><p class="micro">Generate once, one‑click send to chat.</p></div>
+        <div class="card"><h3>3. Apply</h3><p class="micro">Stream back, review diffs, ship.</p></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="trust">
+      <h2 id="trust">Your account, your limits</h2>
+      <div class="grid">
+        <div class="card"><h3>No middleman</h3><p class="micro">No proxy, no servers, no data capture.</p></div>
+        <div class="card"><h3>Transparent</h3><p class="micro">Plain prompts in, explicit diffs out.</p></div>
+        <div class="card"><h3>Extensible</h3><p class="micro">Provider adapters via the extension.</p></div>
+      </div>
+    </section>
+
+    <footer>
+      &copy; 2024 LLM Prompt Builder · Use responsibly and honor provider terms.
+    </footer>
+  </main>
+</body>
+</html>

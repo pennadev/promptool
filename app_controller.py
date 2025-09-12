@@ -14,6 +14,7 @@ from controllers.history_controller import HistoryController
 from controllers.patch_controller import PatchController
 from controllers.system_prompt_controller import SystemPromptController
 from controllers.tree_controller import TreeController
+from controllers.chat_controller import ChatController
 from services import prompt_service
 from services.directory_scanner import DirectoryScanner
 from services.file_service import FileService, FileItem
@@ -42,6 +43,7 @@ class AppController(QObject):
         self.history_controller = HistoryController(self)
         self.system_prompt_controller = SystemPromptController(self)
         self.patch_controller = PatchController(self)
+        self.chat_controller = ChatController(self)
 
         self.fs_watcher = QFileSystemWatcher(self.view)
         self.refresh_timer = QTimer(self.view)
@@ -70,6 +72,10 @@ class AppController(QObject):
         self.view.copy_system_prompt_button.clicked.connect(self.copy_system_prompt)
         self.view.copy_file_list_button.clicked.connect(self.copy_file_list)
         self.view.generate_button.clicked.connect(self.generate_and_copy)
+        # Chat panel
+        self.view.chat_send_button.clicked.connect(
+            self.chat_controller.on_send_to_web_clicked
+        )
 
         # Filesystem watcher for live updates
         self.fs_watcher.directoryChanged.connect(self.schedule_refresh)
@@ -158,6 +164,14 @@ class AppController(QObject):
 
     def on_closing(self):
         """Handles the window close event, saving the current state."""
+        try:
+            # Stop bridge if running
+            if hasattr(self, "chat_controller") and self.chat_controller and getattr(
+                self.chat_controller, "bridge", None
+            ):
+                self.chat_controller.bridge.stop()
+        except Exception:
+            pass
         self.scanner_thread.quit()
         self.scanner_thread.wait()
 
